@@ -6,7 +6,6 @@ import enum
 import logging
 import logging.config
 import os
-import threading
 import warnings
 from configparser import ConfigParser
 from contextlib import nullcontext
@@ -22,6 +21,7 @@ from coilmq.config import CONFIG, init_config, resolve_name
 from coilmq.queue import QueueManager
 from coilmq.server.socket_server import ThreadedStompServer
 from coilmq.topic import TopicManager
+from coilmq.util.concurrency import RepeatThread
 
 if TYPE_CHECKING:
     from coilmq.auth import Authenticator
@@ -167,12 +167,6 @@ def serve(
         stats_thread.cancel()
         server.shutdown()
         server.server_close()
-
-
-class RepeatThread(threading.Timer):
-    def run(self) -> None:
-        while not self.finished.wait(self.interval):
-            self.function(*self.args, **self.kwargs)
 
 
 def stats_loop(server: ThreadedStompServer) -> None:

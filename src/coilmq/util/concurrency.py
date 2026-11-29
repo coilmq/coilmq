@@ -78,3 +78,11 @@ class CoilThreadingTimer(CoilTimerBase):
     def stop(self):
         self._running = False
         self._reset_timers()
+
+
+class RepeatThread(threading.Timer):
+    """Call a function at a fixed interval."""
+
+    def run(self) -> None:
+        while not self.finished.wait(self.interval):
+            self.function(*self.args, **self.kwargs)
