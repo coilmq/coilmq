@@ -41,7 +41,8 @@ class TestSTOMP11:
             )
         )
         assert engine.connected
-        assert engine.protocol.timer._running
+        assert isinstance(engine.protocol, STOMP11)
+        assert engine.protocol.timer.is_running
         time.sleep(0.203)
         assert not engine.connected
 
@@ -53,7 +54,8 @@ class TestSTOMP11:
             )
         )
         assert engine.connected
-        assert engine.protocol.timer._running
+        assert isinstance(engine.protocol, STOMP11)
+        assert not engine.protocol.timer.is_running
 
     def test_malformed_heartbeat(self, engine: StompEngine) -> None:
         engine.process_frame(

@@ -11,8 +11,9 @@ class TestCoilThreadingTimer:
         counter = Mock()
         timer = CoilThreadingTimer()
         timer.schedule(period, counter)
-        with timer:
-            time.sleep(period * factor)
+        timer.start()
+        time.sleep(period * factor)
+        timer.stop()
         assert abs(counter.call_count - factor) < factor * 0.5, (
             "Should provide 50% accuracy"
         )

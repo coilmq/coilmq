@@ -1,7 +1,12 @@
 """Tools to facilitate developing thread-safe components."""
 
-import abc
+from __future__ import annotations
+
 import threading
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -18,66 +23,67 @@ See the License for the specific language governing permissions and
 limitations under the License."""
 
 
-class CoilTimerBase(abc.ABC):
-    def __init__(self, *args, **kwargs):
-        self.jobs = []
+class CoilThreadingTimer:
+    """Schedule multiple callbacks to run at fixed intervals."""
 
-    def schedule(self, period, callback):
-        self.jobs.append((period, callback))
+    def __init__(self) -> None:
+        self.jobs: list[tuple[float, Callable[[], None]]] = []
+        self.timers: list[RepeatThread] = []
 
-    @abc.abstractmethod
-    def run(self):
-        raise NotImplementedError
+    @property
+    def is_running(self) -> bool:
+        """Returns `True` if any jobs are pending."""
+        return bool(self.timers) and any(
+            not timer.finished.is_set() for timer in self.timers
+        )
 
-    @abc.abstractmethod
-    def start(self):
-        raise NotImplementedError
+    def schedule(self, interval: float, callback: Callable[[], None]) -> None:
+        """Add a job to the schedule.
 
-    @abc.abstractmethod
-    def stop(self):
-        raise NotImplementedError
+        :param interval: The time, in seconds, between calls to ``callback``.
+        :param callback: The function to call every ``interval`` seconds.
 
-    def __enter__(self):
-        self.start()
+        :raises ValueError: if ``interval`` is less than or equal to 0.
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        self.stop()
+        """
+        if interval <= 0:
+            msg = "expected positive, non-zero interval"
+            raise ValueError(msg)
 
+        self.jobs.append((interval, callback))
 
-# TODO: check against following notes
-# <http://stackoverflow.com/questions/2124540/how-does-timer-in-python-work-regarding-mutlithreading>
-# <http://stackoverflow.com/questions/12435211/python-threading-timer-repeat-function-every-n-seconds>
-class CoilThreadingTimer(CoilTimerBase):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._running = False
-        self._timers = []
+    def start(self) -> None:
+        """Start executing jobs at their scheduled intervals.
 
-    def _reset_timers(self):
-        for timer in self._timers:
-            if timer:
-                timer.cancel()
-        self._timers = [None] * len(self.jobs)
+        This method executes each job immediately (one time) and creates a thread to run
+        each job at the scheduled interval.  Those threads will run until `stop` is
+        called.
 
-    def run(self):
-        def run_job(index, interval, callback):
-            if self._running:
-                self._timers[index] = threading.Timer(
-                    period, run_job, (index, interval, callback)
-                ).start()
-                callback()
+        :raises RuntimeError: if this method is called a second time without calling
+            `stop` first.
 
-        self._reset_timers()
-        for job_index, (period, job) in enumerate(self.jobs):
-            run_job(job_index, period, job)
+        """
+        # Avoid adding jobs if some are already running.
+        if self.timers:
+            msg = "already started"
+            raise RuntimeError(msg)
 
-    def start(self):
-        self._running = True
-        self.run()
+        for interval, callback in self.jobs:
+            # Call the callback to execute the first job as close to t=0 as possible.
+            callback()
 
-    def stop(self):
-        self._running = False
-        self._reset_timers()
+            # Create and start the RepeatThread to run the job every ``interval``
+            # seconds.
+            timer = RepeatThread(interval, callback)
+            timer.start()
+
+            self.timers.append(timer)
+
+    def stop(self) -> None:
+        """Stop executing jobs at their scheduled intervals."""
+        for timer in self.timers:
+            timer.cancel()
+        self.timers.clear()
 
 
 class RepeatThread(threading.Timer):
