@@ -8,18 +8,24 @@ documentation this is likely a BAD storage module to use if you are expecting to
 large frames.
 """
 
+from __future__ import annotations
+
 import os
 import os.path
 import shelve
 from collections import deque
 from configparser import NoOptionError
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 import wrapt
 
 from coilmq.config import CONFIG
 from coilmq.exception import ConfigError
 from coilmq.store import QueueStore
+
+if TYPE_CHECKING:
+    from coilmq.util.frames import Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -36,7 +42,7 @@ See the License for the specific language governing permissions and
 limitations under the License."""
 
 
-def make_dbm():
+def make_dbm() -> DbmQueue:
     """Creates a DBM queue store, pulling config values from the CoilMQ configuration."""
     try:
         data_dir = CONFIG.get("coilmq", "qstore.dbm.data_dir")
@@ -67,38 +73,25 @@ class DbmQueue(QueueStore):
 
     Due to some impedance mismatch between the types of data we need to store in queues
     (specifically lists) and the types of data that are best stored in DBM databases
-    (specifically dicts), this class uses :py:mod:`shelve` to abstract away some
-    of the ugliness.  The consequence of this is that we only persist objects periodically
-    to the datastore, for performance reasons.  How periodic is determined by the
-    :paramref:`checkpoint_operations` and :paramref:`checkpoint_timeout` instance variables.
+    (specifically dicts), this class uses :py:mod:`shelve` to abstract away some of the
+    ugliness.  The consequence of this is that objects are persisted to the datastore
+    periodically (i.e. not necessarily after changes) for performance reasons.  The
+    frequency with which objects are persisted is controlled by
+    ``checkpoint_operations`` and ``checkpoint_timeout``.
 
-    :var data_dir: The directory where DBM files will be stored.
-    :vartype data_dir: str
-    :var queue_metadata: A Shelf (DBM) database that tracks stats & delivered message
-        ids for all the queues.
-    :vartype queue_metadata: shelve.Shelf
-    :var frame_store: A Shelf (DBM) database that contains frame contents indexed by
-        message id.
-    :vartype frame_store: shelve.Shelf
-    :var _opcount: Internal counter for keeping track of unpersisted operations.
-    :vartype _opcount: int
-    :var checkpoint_operations: Number of operations between syncs.
-    :vartype checkpoint_operations: int
-    :var checkpoint_timeout: Max time (in seconds) that can elapse between sync of
-        cache.
-    :vartype checkpoint_timeout: datetime.timedelta
+    :param data_dir: The directory where DBM files will be stored.
+    :param checkpoint_operations: Number of operations between syncs.
+    :param checkpoint_timeout: Max time (in seconds) that can elapse between
+        syncs.
 
     """
 
-    def __init__(self, data_dir, checkpoint_operations=100, checkpoint_timeout=30):
-        """:param data_dir: :py:class:`str`
-        :param checkpoint_operations: Number of operations between syncs.
-        :type checkpoint_operations: int
-        :param checkpoint_timeout: Max time (in seconds) that can elapse between sync of
-            cache.
-        :type checkpoint_timeout: float
-
-        """
+    def __init__(
+        self,
+        data_dir: str | os.PathLike[str],
+        checkpoint_operations: float = 100,
+        checkpoint_timeout: float = 30,
+    ) -> None:
         QueueStore.__init__(self)
 
         self._opcount = 0
@@ -128,15 +121,7 @@ class DbmQueue(QueueStore):
         )
 
     @wrapt.synchronized
-    def enqueue(self, destination, frame):
-        """Store message (frame) for specified destination.
-
-        :param destination: The destination queue name for this message (frame).
-        :type destination: str
-        :param frame: The message (frame) to send to specified destination.
-        :type frame: coilmq.util.frames.Frame
-
-        """
+    def enqueue(self, destination: str, frame: Frame) -> None:
         message_id = frame.headers.get("message-id")
         if not message_id:
             raise ValueError("Cannot queue a frame without message-id set.")
@@ -162,16 +147,7 @@ class DbmQueue(QueueStore):
         self._sync()
 
     @wrapt.synchronized
-    def dequeue(self, destination):
-        """Removes and returns an item from the queue (or :py:obj:`None` if no items in queue).
-
-        :param destination: The queue name (destination).
-        :type destination: str
-
-        :returns: The first frame in the specified queue, or :py:obj:`None` if there are
-            none.
-        :rtype: coilmq.util.frames.Frame
-        """
+    def dequeue(self, destination: str) -> Frame | None:
         if not self.has_frames(destination):
             return None
 
@@ -187,42 +163,25 @@ class DbmQueue(QueueStore):
         return frame
 
     @wrapt.synchronized
-    def has_frames(self, destination):
-        """Whether specified queue has any frames.
-
-        :param destination: The queue name (destination).
-        :type destination: str
-
-        :returns: Whether there are any frames in the specified queue.
-        :rtype: bool
-        """
+    def has_frames(self, destination: str) -> bool:
         return (destination in self.queue_metadata) and bool(
             self.queue_metadata[destination]["frames"]
         )
 
     @wrapt.synchronized
-    def size(self, destination):
-        """Size of the queue for specified destination.
-
-        :param destination: The queue destination (e.g. /queue/foo)
-        :type destination: str
-
-        :returns: The number of frames in specified queue.
-        :rtype: int
-        """
+    def size(self, destination: str) -> int:
         if not destination in self.queue_metadata:
             return 0
         else:
             return len(self.queue_metadata[destination]["frames"])
 
     @wrapt.synchronized
-    def close(self):
-        """Closes the databases, freeing any resources (and flushing any unsaved changes to disk)."""
+    def close(self) -> None:
         self.queue_metadata.close()
         self.frame_store.close()
 
     @wrapt.synchronized
-    def destinations(self):
+    def destinations(self) -> set[str]:
         """Provides a list of destinations (queue "addresses") available.
 
         :returns: A list of the destinations available.
@@ -230,7 +189,7 @@ class DbmQueue(QueueStore):
         """
         return set(self.queue_metadata.keys())
 
-    def _sync(self):
+    def _sync(self) -> None:
         """Synchronize the cached data with the underlying database.
 
         Uses an internal transaction counter and compares to the checkpoint_operations

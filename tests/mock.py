@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from typing import TYPE_CHECKING
 
-from coilmq import auth
+from coilmq.auth import Authenticator
+from coilmq.server import StompConnection
+
+if TYPE_CHECKING:
+    from coilmq.util.frames import Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -22,88 +27,96 @@ See the License for the specific language governing permissions and
 limitations under the License."""
 
 
-class MockConnection:
-    def __init__(self):
-        self.frames = []
-        self.heartbeat_count = 0
-        self.reliable_subscriber = False
-        self.last_data = datetime.min
+class MockConnection(StompConnection):
+    def __init__(self) -> None:
+        self.frames: list[Frame] = []
+        self.heartbeat_count: int = 0
+        self.reliable_subscriber: bool = False
+        self.last_data: datetime = datetime.min
 
-    def send_frame(self, frame):
+    def send_frame(self, frame: Frame) -> None:
         self.frames.append(frame)
 
     def reset(self):
         self.frames = []
         self.heartbeat_count = 0
 
-    def send_heartbeat(self):
+    def send_heartbeat(self) -> None:
         self.heartbeat_count += 1
 
 
 class MockSubscription:
-    def __init__(self):
+    def __init__(self) -> None:
         self.id = 0
         self.connection = MockConnection()
 
 
-class MockAuthenticator(auth.Authenticator):
+class MockAuthenticator(Authenticator):
     LOGIN = "foo"
     PASSCODE = "bar"
 
-    def authenticate(self, login, passcode):
+    def authenticate(self, login: str | None, passcode: str | None) -> bool:
         return login == self.LOGIN and passcode == self.PASSCODE
 
 
 class MockQueueManager:
-    def __init__(self):
+    def __init__(self) -> None:
         self.reset()
 
     def reset(self):
-        self.queues = defaultdict(set)
-        self.acks = []
-        self.messages = []
-        self.transaction_frames = defaultdict(lambda: defaultdict(list))
+        self.queues: defaultdict[str, set[StompConnection]] = defaultdict(set)
+        self.acks: list[str] = []
+        self.messages: list[Frame] = []
+        self.transaction_frames: defaultdict[
+            StompConnection, defaultdict[str, list[Frame]]
+        ] = defaultdict(lambda: defaultdict(list))
 
-    def disconnect(self, connection):
+    def disconnect(self, connection: StompConnection) -> None:
         pass
 
-    def subscribe(self, conn, dest, id=None):
+    def subscribe(
+        self, conn: StompConnection, dest: str, id: str | None = None
+    ) -> None:
         self.queues[dest].add(conn)
 
-    def unsubscribe(self, conn, dest, id=None):
+    def unsubscribe(
+        self, conn: StompConnection, dest: str, id: str | None = None
+    ) -> None:
         if dest in self.queues:
             self.queues[dest].remove(conn)
 
-    def send(self, message):
+    def send(self, message: Frame) -> None:
         self.messages.append(message)
 
-    def ack(self, connection, frame, transaction=None):
+    def ack(
+        self, connection: StompConnection, frame: Frame, transaction: str | None = None
+    ) -> None:
 
         if transaction:
             self.transaction_frames[connection][transaction].append(frame)
 
-        self.acks.append(frame.headers.get("message-id"))
+        self.acks.append(frame.headers["message-id"])
 
-    def resend_transaction_frames(self, connection, transaction):
+    def resend_transaction_frames(
+        self, connection: StompConnection, transaction: str
+    ) -> None:
         """Resend the messages that were ACK'd in specified transaction.
 
-        @param connection: The client connection that aborted the transaction.
-        @type connection: coilmq.server.StompConnection
+        :param connection: The client connection that aborted the transaction.
+        :param transaction: The aborted transaction's id.
 
-        @param transaction: The transaction id (which was aborted).
-        @type transaction: str
         """
         for frame in self.transaction_frames[connection][transaction]:
             self.send(frame)
 
-    def clear_transaction_frames(self, connection, transaction):
+    def clear_transaction_frames(
+        self, connection: StompConnection, transaction: str
+    ) -> None:
         """Clears out the queued ACK frames for specified transaction.
 
-        @param connection: The client connection that committed the transaction.
-        @type connection: coilmq.server.StompConnection
+        :param connection: The client connection that committed the transaction.
+        :param transaction: The committed transaction's id.
 
-        @param transaction: The transaction id (which was committed).
-        @type transaction: str
         """
         try:
             del self.transaction_frames[connection][transaction]
@@ -112,22 +125,26 @@ class MockQueueManager:
 
 
 class MockTopicManager:
-    def __init__(self):
+    def __init__(self) -> None:
         self.reset()
 
     def reset(self):
-        self.topics = defaultdict(set)
-        self.messages = []
+        self.topics: defaultdict[str, set[StompConnection]] = defaultdict(set)
+        self.messages: list[Frame] = []
 
-    def subscribe(self, conn, dest, id=None):
+    def subscribe(
+        self, conn: StompConnection, dest: str, id: str | None = None
+    ) -> None:
         self.topics[dest].add(conn)
 
-    def unsubscribe(self, conn, dest, id=None):
+    def unsubscribe(
+        self, conn: StompConnection, dest: str, id: str | None = None
+    ) -> None:
         if dest in self.topics:
             self.topics[dest].remove(conn)
 
-    def send(self, message):
+    def send(self, message: Frame) -> None:
         self.messages.append(message)
 
-    def disconnect(self, connection):
+    def disconnect(self, connection: StompConnection) -> None:
         pass

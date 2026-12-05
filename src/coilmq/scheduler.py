@@ -7,8 +7,16 @@ should implement the methods defined in :class:`QueuePriorityScheduler` if they 
 like to customize the behavior.
 """
 
+from __future__ import annotations
+
 import abc
 import random
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from coilmq.server import StompConnection
+    from coilmq.subscription import Subscription
+    from coilmq.util.frames import Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -29,18 +37,20 @@ class SubscriberPriorityScheduler(abc.ABC):
     """Abstract base class for choosing which recipient (subscriber) should receive a message."""
 
     @abc.abstractmethod
-    def choice(self, subscribers, message):
+    def choice(
+        self,
+        subscribers: list[Subscription],
+        frame: Frame,
+    ) -> Subscription | None:
         """Chooses which subscriber (from list) should receive specified message.
 
         :param subscribers: Collection of subscribed connections eligible to receive
             message.
-        :type subscribers: list[coilmq.subscription.Subscription]
         :param message: The message to be delivered.
-        :type message: coilmq.util.frames.Frame
 
         :returns: A selected subscriber from the list or None if no subscriber could be
             chosen (e.g. list is empty).
-        :rtype: coilmq.subscription.Subscription
+
         """
 
 
@@ -48,35 +58,31 @@ class QueuePriorityScheduler(abc.ABC):
     """Abstract base class for objects that provide a way to prioritize the queues."""
 
     @abc.abstractmethod
-    def choice(self, queues, connection):
+    def choice(
+        self,
+        queues: dict[str, set[Subscription]],
+        connection: StompConnection,
+    ) -> str | None:
         """Choose which queue to select for messages to specified connection.
 
         :param queues: A :py:class:`dict` mapping queue name to queues (sets of frames)
             to which specified connection is subscribed.
-        :type queues: dict[str, set[coilmq.util.frames.Frame]]
         :param connection: The connection that is going to be delivered the frame(s).
-        :type connection: coilmq.server.StompConnection
 
         :returns: A selected queue destination (name) or None if queues :py:class:`dict`
             is empty.
-        :rtype: str
+
         """
 
 
 class RandomSubscriberScheduler(SubscriberPriorityScheduler):
     """A delivery scheduler that chooses a random subscriber for message recipient."""
 
-    def choice(self, subscribers, message):
-        """Chooses a random connection from subscribers to deliver specified message.
-
-        :param subscribers: Collection of subscribed connections to destination.
-        :type subscribers: list[coilmq.subscription.Subscription]
-        :param message: The message to be delivered.
-        :type message: coilmq.util.frames.Frame
-
-        :returns: A random subscriber from the list or None if list is empty.
-        :rtype: coilmq.subscription.Subscription
-        """
+    def choice(
+        self,
+        subscribers: list[Subscription],
+        frame: Frame,
+    ) -> Subscription | None:
         if not subscribers:
             return None
         return random.choice(subscribers)
@@ -85,18 +91,11 @@ class RandomSubscriberScheduler(SubscriberPriorityScheduler):
 class FavorReliableSubscriberScheduler(SubscriberPriorityScheduler):
     """A random delivery scheduler which prefers reliable subscribers."""
 
-    def choice(self, subscribers, message):
-        """Choose a random connection, favoring those that are reliable from
-        subscriber pool to deliver specified message.
-
-        :param subscribers: Collection of subscribed connections to destination.
-        :type subscribers: list[coilmq.subscription.Subscription]
-        :param message: The message to be delivered.
-        :type message: coilmq.util.frames.Frame
-
-        :returns: A random subscriber from the list or None if list is empty.
-        :rtype: coilmq.subscription.Subscription
-        """
+    def choice(
+        self,
+        subscribers: list[Subscription],
+        frame: Frame,
+    ) -> Subscription | None:
         if not subscribers:
             return None
         reliable_subscribers = [
@@ -111,18 +110,11 @@ class FavorReliableSubscriberScheduler(SubscriberPriorityScheduler):
 class RandomQueueScheduler(QueuePriorityScheduler):
     """Implementation of :class:`QueuePriorityScheduler` that selects a random queue from the list."""
 
-    def choice(self, queues, connection):
-        """Chooses a random queue for messages to specified connection.
-
-        :param queues: A :py:class:`dict` mapping queue name to queues (sets of frames)
-            to which specified connection is subscribed.
-        :type queues: dict[str, set[coilmq.util.frames.Frame]]
-        :param connection: The connection that is going to be delivered the frame(s).
-        :type connection: coilmq.server.StompConnection
-
-        :returns: A random queue destination or None if list is empty.
-        :rtype: str
-        """
+    def choice(
+        self,
+        queues: dict[str, set[Subscription]],
+        connection: StompConnection,
+    ) -> str | None:
         if not queues:
             return None
         return random.choice(list(queues.keys()))

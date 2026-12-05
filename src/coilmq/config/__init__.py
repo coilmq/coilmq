@@ -6,10 +6,12 @@ module.
 
 """
 
+from __future__ import annotations
+
 import importlib
 import os.path
 from configparser import ConfigParser
-from typing import Final
+from typing import Any, Final
 
 try:
     from importlib.resources import as_file, files
@@ -39,7 +41,9 @@ with as_file(
     CONFIG.read_file(src)
 
 
-def init_config(config_file=None):
+def init_config(
+    config_file: str | bytes | os.PathLike[str] | os.PathLike[bytes] | None = None,
+) -> None:
     r"""Override and/or add to the global configuration.
 
     The values in ``config_file`` will override and/or add to those in `CONFIG` that
@@ -56,18 +60,17 @@ def init_config(config_file=None):
         12345
 
     :param config_file: The path to a configuration file.
-    :type config_file: str
 
     :raises ValueError: if the specified file could not be read.
 
     """
-    if config_file and os.path.exists(config_file):
+    if config_file is not None and os.path.exists(config_file):
         read = CONFIG.read([config_file])
         if not read:
             raise ValueError(f"Could not read configuration from file: {config_file}")
 
 
-def resolve_name(name):
+def resolve_name(name: str) -> Any:
     """Resolve a dotted name to some object (usually class, module, or function).
 
     Supported naming formats include:
@@ -85,10 +88,9 @@ def resolve_name(name):
     'make_dbm'
 
     :param name: The dotted name (e.g. ``path.to.MyClass``)
-    :type name: str
 
-    :returns: The resolved object (class, callable, etc.) or :py:obj:`None` if not
-        found.
+    :returns: The resolved object (class, callable, etc.) or `None` if not found.
+
     """
     sep_index = max(name.rfind(sep) for sep in (":", "."))
 

@@ -1,5 +1,7 @@
 """Definition of the data model required for SA storage backend."""
 
+from __future__ import annotations
+
 from sqlalchemy import BigInteger, Column, DateTime, PickleType, String, Table
 from sqlalchemy.sql import func
 
@@ -20,19 +22,18 @@ See the License for the specific language governing permissions and
 limitations under the License."""
 
 #: The :class:`sqlalchemy.Table` set by :func:`setup_tables`
-frames_table = None
+frames_table: Table | None = None
 
 
-def setup_tables(create=True, drop=False):
+def setup_tables(create: bool = True, drop: bool = False) -> None:
     """Binds the model classes to registered metadata and engine and (potentially)
     creates the db tables.
 
-    This function expects that you have bound the :obj:`coilmq.store.sa.meta.metadata` and :obj:`coilmq.store.sa.meta.engine`.
+    This function expects that you have assigned `coilmq.store.sa.meta.engine` and
+    `coilmq.store.sa.meta.metadata`.
 
     :param create: Whether to create the tables (if they do not exist).
-    :type create: bool
     :param drop: Whether to drop the tables (if they exist).
-    :type drop: bool
 
     """
     global frames_table

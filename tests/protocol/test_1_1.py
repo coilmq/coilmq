@@ -81,7 +81,7 @@ class TestSTOMP11:
     def test_nack_valid_frame(self, engine: StompEngine) -> None:
         engine.connected = True
         engine.process_frame(
-            Frame(frames.NACK, headers={"message-id": 1, "subscription": "foo"})
+            Frame(frames.NACK, headers={"message-id": "1", "subscription": "foo"})
         )
 
     def test_nack_invalid_frame(self, engine: StompEngine) -> None:
@@ -89,5 +89,5 @@ class TestSTOMP11:
 
         engine.process_frame(Frame(frames.NACK, headers={"subscription": "foo"}))
         assert isinstance(engine.connection.frames[-1], ErrorFrame)
-        engine.process_frame(Frame(frames.NACK, headers={"message-id": 1}))
+        engine.process_frame(Frame(frames.NACK, headers={"message-id": "1"}))
         assert isinstance(engine.connection.frames[-1], ErrorFrame)

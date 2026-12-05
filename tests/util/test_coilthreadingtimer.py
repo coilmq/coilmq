@@ -5,7 +5,7 @@ from coilmq.util.concurrency import CoilThreadingTimer
 
 
 class TestCoilThreadingTimer:
-    def test_periodic_callback(self):
+    def test_periodic_callback(self) -> None:
         period = 0.1
         factor = 10
         counter = Mock()

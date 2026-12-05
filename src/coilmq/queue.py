@@ -4,15 +4,27 @@ This code is inspired by the design of the Ruby stompserver project, by
 Patrick Hurley and Lionel Bouton.  See http://stompserver.rubyforge.org/
 """
 
+from __future__ import annotations
+
 import logging
 import uuid
 from collections import defaultdict
+from typing import TYPE_CHECKING
 
 import wrapt
 
-from coilmq.scheduler import FavorReliableSubscriberScheduler, RandomQueueScheduler
+from coilmq.scheduler import (
+    FavorReliableSubscriberScheduler,
+    QueuePriorityScheduler,
+    RandomQueueScheduler,
+    SubscriberPriorityScheduler,
+)
 from coilmq.subscription import Subscription, SubscriptionManager
-from coilmq.util.frames import MESSAGE
+from coilmq.util.frames import MESSAGE, Frame
+
+if TYPE_CHECKING:
+    from coilmq.server import StompConnection
+    from coilmq.store import QueueStore
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -32,36 +44,26 @@ limitations under the License."""
 class QueueManager:
     """Class that manages distribution of messages to queue subscribers.
 
-    :var store: The queue storage backend to use.
-    :vartype store: coilmq.store.QueueStore
-    :var subscriber_scheduler: The scheduler that chooses which subscriber to send
-        messages to.
-    :vartype subscriber_scheduler: coilmq.scheduler.SubscriberPriorityScheduler
-    :var queue_scheduler: The scheduler that chooses which queue to select for sending
-        backlogs for a single connection.
-    :vartype queue_scheduler: coilmq.scheduler.QueuePriorityScheduler
-    :var _subscriptions: A dict of registered queues, keyed by destination.
-    :vartype _subscriptions: coilmq.subscription.SubscriptionManager
-    :var _pending: All messages waiting for ACK from clients.
-    :vartype _pending: dict[coilmq.subscription.SubscriptionManager,
-        coilmq.util.frames.Frame]
-    :var _transaction_frames: Frames that have been ACK'd within a transaction.
-    :vartype _transaction_frames: dict[coilmq.subscription.Subscription,
-        list[coilmq.util.frames.Frame]]
+    :param store: The queue storage backend.
+    :param subscriber_scheduler: The scheduler that chooses which subscriber to send
+        messages to; if `None`, use
+        `~coilmq.scheduler.FavorReliableSubscriberScheduler`.
+    :param queue_scheduler: The scheduler that chooses which queue to select for sending
+        backlogs for a single connection; if `None`, use
+        `~coilmq.scheduler.RandomQueueScheduler`
 
     """
 
-    def __init__(self, store, subscriber_scheduler=None, queue_scheduler=None):
-        """:param store: The queue storage backend.
-        :type store: coilmq.store.QueueStore
-        :param subscriber_scheduler: The scheduler that chooses which subscriber to send
-            messages to.
-        :type subscriber_scheduler: coilmq.scheduler.SubscriberPriorityScheduler
-        :param queue_scheduler: The scheduler that chooses which queue to select for
-            sending backlogs for a single connection.
-        :type queue_scheduler: coilmq.scheduler.QueuePriorityScheduler
+    store: QueueStore
+    subscriber_scheduler: SubscriberPriorityScheduler
+    queue_scheduler: QueuePriorityScheduler
 
-        """
+    def __init__(
+        self,
+        store: QueueStore,
+        subscriber_scheduler: SubscriberPriorityScheduler | None = None,
+        queue_scheduler: QueuePriorityScheduler | None = None,
+    ) -> None:
         self.log = logging.getLogger(f"{__name__}.{self.__class__.__name__}")
 
         # Use default schedulers, if they're not specified
@@ -80,7 +82,7 @@ class QueueManager:
         self._pending = {}
 
     @wrapt.synchronized
-    def close(self):
+    def close(self) -> None:
         """Closes all resources/backends associated with this queue manager."""
         self.log.info("Shutting down queue manager.")
         if hasattr(self.store, "close"):
@@ -93,28 +95,31 @@ class QueueManager:
             self.queue_scheduler.close()
 
     @wrapt.synchronized
-    def subscriber_count(self, destination=None):
+    def subscriber_count(self, destination: str | None = None) -> int:
         """Returns a count of the number of subscribers.
 
         If destination is specified then it only returns count of subscribers
         for that specific destination.
 
-        :param destination: The optional topic/queue destination (e.g. '/queue/foo')
-        :type destination: str
+        :param destination: The name of the queue.
 
         :returns: The number of subscribers.
-        :rtype: int
+
         """
         return self._subscriptions.subscriber_count(destination=destination)
 
     @wrapt.synchronized
-    def subscribe(self, connection, destination, id=None):
+    def subscribe(
+        self,
+        connection: StompConnection,
+        destination: str,
+        id: str | None = None,
+    ) -> None:
         """Subscribes a connection to the specified destination (topic or queue).
 
         :param connection: The connection to subscribe.
-        :type connection: coilmq.server.StompConnection
-        :param destination: The topic/queue destination (e.g. '/queue/foo')
-        :type destination: str
+        :param destination: The name of the queue.
+        :param id: The subscription identifier.
 
         """
         self.log.debug("Subscribing %s to %s", connection, destination)
@@ -122,24 +127,28 @@ class QueueManager:
         self._send_backlog(subscription, destination)
 
     @wrapt.synchronized
-    def unsubscribe(self, connection, destination, id=None):
+    def unsubscribe(
+        self,
+        connection: StompConnection,
+        destination: str,
+        id: str | None = None,
+    ) -> None:
         """Unsubscribes a connection from a destination (topic or queue).
 
         :param connection: The client connection to unsubscribe.
-        :type connection: coilmq.server.StompConnection
-        :param destination: The topic/queue destination (e.g. '/queue/foo')
-        :type destination: str
+        :param destination: The name of the queue.
+        :param id: The subscription identifier.
 
         """
         self.log.debug("Unsubscribing %s from %s", connection, destination)
         self._subscriptions.unsubscribe(connection, destination, id=id)
 
     @wrapt.synchronized
-    def disconnect(self, connection):
+    def disconnect(self, connection: StompConnection) -> None:
         """Removes a subscriber connection, ensuring that any pending commands get requeued.
 
         :param connection: The client connection to unsubscribe.
-        :type connection: coilmq.server.StompConnection
+
         """
         self.log.debug("Disconnecting %s", connection)
         for subscription, pending_frame in list(self._pending.items()):
@@ -151,15 +160,15 @@ class QueueManager:
         self._subscriptions.disconnect(connection)
 
     @wrapt.synchronized
-    def send(self, message):
-        """Sends a MESSAGE frame to an eligible subscriber connection.
+    def send(self, message: Frame) -> None:
+        """Sends a ``MESSAGE`` frame to an eligible subscriber connection.
 
         Note that this method will modify the incoming message object to
         add a message-id header (if not present) and to change the command
-        to 'MESSAGE' (if it is not).
+        to ``MESSAGE`` (if it is not).
 
         :param message: The message frame.
-        :type message: coilmq.util.frames.Frame
+
         """
         dest = message.headers.get("destination")
         if not dest:
@@ -186,21 +195,27 @@ class QueueManager:
             self._send_frame(selected, message)
 
     @wrapt.synchronized
-    def ack(self, connection, frame, transaction=None, id=None):
+    def ack(
+        self,
+        connection: StompConnection,
+        frame: Frame,
+        transaction: str | None = None,
+        id: str | None = None,
+    ) -> None:
         """Acknowledge receipt of a message.
 
-        If the `transaction` parameter is non-null, the frame being ack'd
-        will be queued so that it can be requeued if the transaction
-        is rolled back.
+        If ``transaction`` is not `None`, the frame being ack'd will be queued
+        so that it can be requeued if the transaction is rolled back.
 
         :param connection: The connection that is acknowledging the frame.
-        :type connection: coilmq.server.StompConnection
         :param frame: The frame being acknowledged.
+        :param transaction: The transaction identifier.
+        :param id: The subscription identifier.
 
         """
         self.log.debug("ACK %s for %s", frame, connection)
 
-        subscription = Subscription.factory(connection=connection, id=id)
+        subscription = Subscription(connection=connection, id=id)
         pending_frame = self._pending.get(subscription, None)
 
         if pending_frame is not None:
@@ -223,15 +238,17 @@ class QueueManager:
             self.log.debug("No pending messages for %s", subscription)
 
     @wrapt.synchronized
-    def resend_transaction_frames(self, connection, transaction):
+    def resend_transaction_frames(
+        self,
+        connection: StompConnection,
+        transaction: str,
+    ) -> None:
         """Resend the messages that were ACK'd in specified transaction.
 
         This is called by the engine when there is an abort command.
 
         :param connection: The client connection that aborted the transaction.
-        :type connection: coilmq.server.StompConnection
         :param transaction: The transaction id (which was aborted).
-        :type transaction: str
 
         """
         for subscription, frames in self._transaction_frames.items():
@@ -240,15 +257,17 @@ class QueueManager:
                     self.send(frame)
 
     @wrapt.synchronized
-    def clear_transaction_frames(self, connection, transaction):
+    def clear_transaction_frames(
+        self,
+        connection: StompConnection,
+        transaction: str,
+    ) -> None:
         """Clears out the queued ACK frames for specified transaction.
 
         This is called by the engine when there is a commit command.
 
         :param connection: The client connection that committed the transaction.
-        :type connection: coilmq.server.StompConnection
         :param transaction: The transaction id (which was committed).
-        :type transaction: str
 
         """
         for subscription, frames in self._transaction_frames.items():
@@ -259,7 +278,11 @@ class QueueManager:
                     # There may not have been any ACK frames for this transaction.
                     pass
 
-    def _send_backlog(self, subscription, destination=None):
+    def _send_backlog(
+        self,
+        subscription: Subscription,
+        destination: str | None = None,
+    ) -> None:
         """Sends any queued-up messages for the (optionally) specified destination to subscription.
 
         If the destination is not provided, a destination is chosen using the
@@ -269,12 +292,11 @@ class QueueManager:
         method.)
 
         :param subscription: The client subscription.
-        :type subscription: coilmq.subscription.Subscription
-        :param destination: The topic/queue destination (e.g. '/queue/foo')
-        :type destination: str
+        :param destination: The name of the queue.
 
-        :raises Exception: if the underlying connection object raises an error, the
-            message will be re-queued and the error will be re-raised.
+        :raises Exception: if the underlying connection object raises an error,
+            the message will be re-queued and the error will be re-raised.
+
         """
         if destination is None:
             # Find all destinations that have frames and that contain this subscription.
@@ -314,22 +336,20 @@ class QueueManager:
                     self.store.requeue(destination, frame)
                     raise
 
-    def _send_frame(self, subscription, frame):
+    def _send_frame(self, subscription: Subscription, frame: Frame) -> None:
         """Sends a frame to a specific subscription.
 
         (This method assumes it is being called from within a lock-guarded public
         method.)
 
-        :param connection: The subscriber connection object to send to.
-        :type connection: coilmq.server.StompConnection
+        :param subscription: The client subscription.
         :param frame: The frame to send.
-        :type frame: coilmq.util.frames.Frame
 
         """
         assert subscription is not None
         assert frame is not None
 
-        if frame.cmd == MESSAGE:
+        if frame.cmd == MESSAGE and subscription.id is not None:
             frame.headers["subscription"] = subscription.id
 
         self.log.debug("Delivering frame %s to subscription %s", frame, subscription)

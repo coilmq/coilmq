@@ -1,5 +1,10 @@
 """Tests for topic-related functionality."""
 
+from __future__ import annotations
+
+import pytest
+
+from coilmq.server import StompConnection
 from coilmq.topic import TopicManager
 from coilmq.util import frames
 from coilmq.util.frames import Frame
@@ -23,45 +28,59 @@ limitations under the License."""
 class TestTopicManager:
     """Test :class:`TopicManager`."""
 
-    def test_subscribe(self):
+    @pytest.mark.parametrize(
+        ["id"],
+        [
+            (None,),
+            ("0",),
+        ],
+    )
+    def test_subscribe_with_id(self, id: str | None) -> None:
         """Test subscribing a connection to the topic."""
         tm = TopicManager()
         conn = MockConnection()
 
         dest = "/topic/dest"
 
-        tm.subscribe(conn, dest)
+        tm.subscribe(conn, dest, id=id)
         f = Frame(frames.MESSAGE, headers={"destination": dest}, body=b"Empty")
         tm.send(f)
 
         assert len(conn.frames) == 1
         subscription = conn.frames[0].headers.pop("subscription", None)
-        assert subscription == 0
+        assert subscription == id
         assert conn.frames[0] == f
 
-    def test_unsubscribe(self):
+    @pytest.mark.parametrize(
+        ["id"],
+        [
+            (None,),
+            ("0",),
+        ],
+    )
+    def test_unsubscribe(self, id: str | None) -> None:
         """Test unsubscribing a connection from the queue."""
         tm = TopicManager()
         conn = MockConnection()
 
         dest = "/topic/dest"
 
-        tm.subscribe(conn, dest)
+        tm.subscribe(conn, dest, id=id)
         f = Frame(frames.MESSAGE, headers={"destination": dest}, body=b"Empty")
         tm.send(f)
 
         assert len(conn.frames) == 1
         subscription = conn.frames[0].headers.pop("subscription", None)
-        assert subscription == 0
+        assert subscription == id
         assert conn.frames[0] == f
 
-        tm.unsubscribe(conn, dest)
+        tm.unsubscribe(conn, dest, id=id)
         f = Frame(frames.MESSAGE, headers={"destination": dest}, body=b"Empty")
         tm.send(f)
 
         assert len(conn.frames) == 1
 
-    def test_send_simple(self):
+    def test_send_simple(self) -> None:
         """Test a basic send command."""
         tm = TopicManager()
 
@@ -74,26 +93,38 @@ class TestTopicManager:
         assert "message-id" in f.headers
         assert f.cmd == frames.MESSAGE
 
-    def test_send_subscriber_timeout(self):
+    @pytest.mark.parametrize(
+        ["rel_sub_id", "unrel_sub_id"],
+        [
+            (None, None),
+            (None, "0"),
+            ("0", None),
+            ("0", "0"),
+            ("1", "0"),
+        ],
+    )
+    def test_send_subscriber_timeout(
+        self, rel_sub_id: str | None, unrel_sub_id: str | None
+    ) -> None:
         """Test a send command when one subscriber errs out."""
         tm = TopicManager()
         conn = MockConnection()
 
-        class TimeoutConnection:
+        class TimeoutConnection(StompConnection):
             reliable_subscriber = False
 
-            def send_frame(self, frame):
+            def send_frame(self, frame: Frame) -> None:
                 raise TimeoutError("timed out")
 
-            def reset(self): ...
+            def send_heartbeat(self) -> None: ...
 
         dest = "/topic/dest"
 
         bad_client = TimeoutConnection()
 
         # Subscribe both a good client and a bad client.
-        tm.subscribe(bad_client, dest)
-        tm.subscribe(conn, dest)
+        tm.subscribe(bad_client, dest, id=unrel_sub_id)
+        tm.subscribe(conn, dest, id=rel_sub_id)
 
         f = Frame(frames.MESSAGE, headers={"destination": dest}, body=b"Empty")
         tm.send(f)
@@ -101,7 +132,7 @@ class TestTopicManager:
         # Make sure out good client got the message.
         assert len(conn.frames) == 1
         subscription = conn.frames[0].headers.pop("subscription", None)
-        assert subscription == 0
+        assert subscription == rel_sub_id
         assert conn.frames[0] == f
 
         # Make sure our bad client got disconnected

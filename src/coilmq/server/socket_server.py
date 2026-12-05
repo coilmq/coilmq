@@ -18,6 +18,8 @@ from coilmq.util.frames import ErrorFrame, FrameBuffer
 
 if TYPE_CHECKING:
     from coilmq.auth import Authenticator
+    from coilmq.queue import QueueManager
+    from coilmq.topic import TopicManager
     from coilmq.util.frames import Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
@@ -36,24 +38,11 @@ limitations under the License."""
 
 
 class StompRequestHandler(BaseRequestHandler, StompConnection):
-    """Class that will be instantiated to handle STOMP connections.
+    """Handle a connection from a single STOMP client."""
 
-    This class will be instantiated once per connection to the server.  In a multi-threaded
-    context, that means that instances of this class are scoped to a single thread.  It should
-    be noted that while the :class:`coilmq.engine.StompEngine` instance will be thread-local, the
-    storage containers configured into the engine are not thread-local (and hence must be
-    thread-safe).
+    server: StompServer  # ty: ignore[incompatible-mutable-override]
+    """The server that delegated the connection to this handler."""
 
-    :var buffer: A StompBuffer instance which buffers received data (to ensure we deal
-        with complete STOMP messages.
-    :vartype buffer: coilmq.util.frames.FrameBuffer
-    :var debug: Whether to enable extra-verbose debug logging.  (Will be logged at debug
-        level.)
-    :vartype debug: bool
-
-    """
-
-    server: StompServer
     request: socket.socket
     """The TCP socket connected to the client."""
 
@@ -61,16 +50,14 @@ class StompRequestHandler(BaseRequestHandler, StompConnection):
     """The time at which data was last read from the socket."""
 
     def setup(self) -> None:
-        if self.server.timeout is not None:
-            self.request.settimeout(self.server.timeout)
         self.debug = False
+        self.request.settimeout(self.server.timeout)
         self.log = logging.getLogger(f"{self.__module__}.{self.__class__.__name__}")
         self.buffer = FrameBuffer()
         self.last_data = datetime.min
         self.encoding: str | None = None
 
     def handle(self) -> None:
-        """Handle a new socket connection."""
         iframes = self.iter_frames()
 
         # Determine the protocol version to use from the first frame.
@@ -136,6 +123,7 @@ class StompRequestHandler(BaseRequestHandler, StompConnection):
         """Sends a frame to connected socket client.
 
         :param frame: The frame to send.
+
         """
         packed = frame.pack(self.encoding)
         if self.debug:  # pragma: no cover
@@ -151,19 +139,20 @@ class StompRequestHandler(BaseRequestHandler, StompConnection):
 
 
 class StompServer(TCPServer):
-    """Subclass of :py:class:`TCPServer` to handle new connections with
-    instances of :class:`StompRequestHandler`.
+    """Handle connections from STOMP clients.
 
-    :var authenticator: The authenticator to use.
-    :vartype authenticator: coilmq.auth.Authenticator
-    :var queue_manager: The queue manager to use.
-    :vartype queue_manager: coilmq.queue.QueueManager
-    :var topic_manager: The topic manager to use.
-    :vartype topic_manager: coilmq.topic.TopicManager
+    :param server_address: The address and port on which to listen for incoming
+        connections.
+    :param queue_manager: The object to use for routing messages sent to ``/queue``
+        destinations.
+    :param topic_manager: The object to use for routing messages sent to ``/topic``
+        destinations.
+    :param authenticator: The object to use for authenticating new connections.
+    :param timeout: The timeout for the underlying socket.
 
     """
 
-    timeout: int | float
+    timeout: float  # ty: ignore[incompatible-mutable-override]
     """The underlying socket timeout in seconds."""
 
     shutdown_requested: threading.Event
@@ -176,47 +165,30 @@ class StompServer(TCPServer):
 
     def __init__(
         self,
-        server_address,
-        RequestHandlerClass=None,
-        timeout=3.0,
+        server_address: tuple[str, int],
+        queue_manager: QueueManager,
+        topic_manager: TopicManager,
         authenticator: Authenticator | None = None,
-        queue_manager=None,
-        topic_manager=None,
-    ):
-        """Extension to :py:class:`TCPServer` constructor to provide mechanism for providing implementation classes.
-
-        :param server_address: The (address,port) :py:class:`tuple`
-        :param RequestHandlerClass: The class to use for handling requests.
-        :param timeout: The timeout for the underlying socket.
-        :param authenticator: The configured :class:`coilmq.auth.Authenticator` object
-            to use.
-        :param queue_manager: The configured :class:`coilmq.queue.QueueManager` object
-            to use.
-        :param topic_manager: The configured :class:`coilmq.topic.TopicManager` object
-            to use.
-        """
+        timeout: float = 3.0,
+    ) -> None:
         self.log = logging.getLogger(f"{self.__module__}.{self.__class__.__name__}")
-        if not RequestHandlerClass:
-            RequestHandlerClass = StompRequestHandler
         self.timeout = timeout
         self.authenticator = authenticator
         self.queue_manager = queue_manager
         self.topic_manager = topic_manager
         self.shutdown_requested = threading.Event()
-        TCPServer.__init__(self, server_address, RequestHandlerClass)
+        super().__init__(server_address, StompRequestHandler)
 
-    def server_close(self):
-        """Closes the socket server and any associated resources."""
-        self.log.debug("Closing the socket server connection.")
-        TCPServer.server_close(self)
+    def server_close(self) -> None:
         self.queue_manager.close()
         self.topic_manager.close()
         if self.authenticator:
             self.authenticator.close()
+        super().server_close()
 
-    def shutdown(self):
+    def shutdown(self) -> None:
         self.shutdown_requested.set()
-        TCPServer.shutdown(self)
+        super().shutdown()
 
 
 class ThreadedStompServer(ThreadingMixIn, StompServer):

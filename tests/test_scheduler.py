@@ -21,7 +21,7 @@ limitations under the License."""
 class TestFavorReliableSubscriberScheduler:
     """Test :class:`FavorReliableSubscriberScheduler`."""
 
-    def test_choice(self):
+    def test_choice(self) -> None:
         """Test :meth:`FavorReliableSubscriberScheduler.choice`."""
         sched = FavorReliableSubscriberScheduler()
 

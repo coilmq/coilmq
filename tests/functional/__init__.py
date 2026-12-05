@@ -60,12 +60,14 @@ class Client:
 
         self._thread.start()
 
-    def connect(self, headers: dict[str, str] | None = None):
+    def connect(self, headers: dict[str, str] | None = None) -> None:
         """Send a ``CONNECT`` frame to the server."""
         self._sending.put(Frame(frames.CONNECT, headers=headers))
         self._rsock.sendall(b"\0")
 
-    def stomp(self, accept_version: str, extra_headers: dict[str, str] | None = None):
+    def stomp(
+        self, accept_version: str, extra_headers: dict[str, str] | None = None
+    ) -> None:
         """Send a ``STOMP`` frame to the server."""
         headers = {"accept-version": accept_version}
         if extra_headers is not None:
@@ -79,7 +81,7 @@ class Client:
         body: bytes,
         set_content_length: bool = True,
         extra_headers: dict[str, str] | None = None,
-    ):
+    ) -> None:
         """Send a ``SEND`` frame to the server."""
         headers: dict[str, str] = {
             "destination": destination,
@@ -95,12 +97,12 @@ class Client:
         self._sending.put(Frame(frames.SEND, headers, body))
         self._rsock.sendall(b"\0")
 
-    def subscribe(self, destination: str):
+    def subscribe(self, destination: str) -> None:
         """Send a ``SUBSCRIBE`` frame to the server."""
         self._sending.put(Frame(frames.SUBSCRIBE, {"destination": destination}))
         self._rsock.sendall(b"\0")
 
-    def disconnect(self):
+    def disconnect(self) -> None:
         """Send a ``DISCONNECT`` frame to the server."""
         self._sending.put(Frame(frames.DISCONNECT))
         self._rsock.sendall(b"\0")
@@ -145,7 +147,7 @@ class Client:
                         finally:
                             self._ssock.recv(1)
 
-    def close(self):
+    def close(self) -> None:
         """Close the client's connection to the server."""
         self._stopping.set()
         self._rsock.sendall(b"\0")

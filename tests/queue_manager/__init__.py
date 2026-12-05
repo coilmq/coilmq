@@ -34,18 +34,29 @@ limitations under the License."""
 class QueueManagerTests:
     """Base class containing tests for :class:`QueueManager`."""
 
-    def test_frames_iterator(self, store: QueueStore, queue_manager: QueueManager):
+    def test_frames_iterator(
+        self, store: QueueStore, queue_manager: QueueManager
+    ) -> None:
         dest = "/queue/dest"
         f = Frame(frames.SEND, headers={"destination": dest}, body=b"Empty")
         queue_manager.send(f)
 
         assert bool(store.frames(dest))
 
-    def test_subscribe(self, queue_manager: QueueManager, conn: MockConnection):
+    @pytest.mark.parametrize(
+        ["id"],
+        [
+            (None,),
+            ("0",),
+        ],
+    )
+    def test_subscribe(
+        self, queue_manager: QueueManager, conn: MockConnection, id: str | None
+    ) -> None:
         """Test subscribing a connection to the queue."""
         dest = "/queue/dest"
 
-        queue_manager.subscribe(conn, dest)
+        queue_manager.subscribe(conn, dest, id=id)
         f = Frame(frames.MESSAGE, headers={"destination": dest}, body=b"Empty")
         queue_manager.send(f)
 
@@ -54,7 +65,7 @@ class QueueManagerTests:
 
     def test_unsubscribe(
         self, store: QueueStore, queue_manager: QueueManager, conn: MockConnection
-    ):
+    ) -> None:
         """Test unsubscribing a connection from the queue."""
         dest = "/queue/dest"
 
@@ -72,7 +83,7 @@ class QueueManagerTests:
         assert len(conn.frames) == 1
         assert len(store.frames(dest)) == 1
 
-    def test_send_simple(self, store: QueueStore, queue_manager: QueueManager):
+    def test_send_simple(self, store: QueueStore, queue_manager: QueueManager) -> None:
         """Test a basic send command."""
         dest = "/queue/dest"
 
@@ -86,7 +97,7 @@ class QueueManagerTests:
         assert "message-id" in f.headers
         assert f.cmd == frames.MESSAGE
 
-    def test_send_err(self, queue_manager: QueueManager):
+    def test_send_err(self, queue_manager: QueueManager) -> None:
         """Test sending a message when delivery results in error."""
 
         class ExcThrowingConn:
@@ -105,9 +116,16 @@ class QueueManagerTests:
         with pytest.raises(RuntimeError, match=re.escape("Error sending data.")):
             queue_manager.send(f)
 
+    @pytest.mark.parametrize(
+        ["id"],
+        [
+            (None,),
+            ("0",),
+        ],
+    )
     def test_send_backlog_err_reliable(
-        self, queue_manager: QueueManager, conn: MockConnection
-    ):
+        self, queue_manager: QueueManager, conn: MockConnection, id: str | None
+    ) -> None:
         """Test errors when sending backlog to reliable subscriber."""
 
         class ExcThrowingConn:
@@ -128,16 +146,23 @@ class QueueManagerTests:
         # The message will have been requeued at this point, so add a valid
         # subscriber
 
-        queue_manager.subscribe(conn, dest)
+        queue_manager.subscribe(conn, dest, id=id)
 
         assert len(conn.frames) == 1, "Expected frame to be delivered"
         subscription = conn.frames[0].headers.pop("subscription", None)
-        assert subscription == 0
+        assert subscription == id
         assert conn.frames[0] == f
 
+    @pytest.mark.parametrize(
+        ["id"],
+        [
+            (None,),
+            ("0",),
+        ],
+    )
     def test_send_backlog_err_unreliable(
-        self, queue_manager: QueueManager, conn: MockConnection
-    ):
+        self, queue_manager: QueueManager, conn: MockConnection, id: str | None
+    ) -> None:
         """Test errors when sending backlog to reliable subscriber."""
 
         class ExcThrowingConn:
@@ -161,16 +186,16 @@ class QueueManagerTests:
         # The message will have been requeued at this point, so add a valid
         # subscriber
 
-        queue_manager.subscribe(conn, dest)
+        queue_manager.subscribe(conn, dest, id=id)
 
         assert len(conn.frames) == 2, "Expected frame to be delivered"
         for frame in conn.frames:
             subscription = frame.headers.pop("subscription", None)
-            assert subscription == 0
+            assert subscription == id
 
         assert list(conn.frames) == [f2, f]
 
-    def test_send_reliableFirst(self, queue_manager: QueueManager):
+    def test_send_reliableFirst(self, queue_manager: QueueManager) -> None:
         """Test that messages are prioritized to reliable subscribers.
 
         This is actually a test of the underlying scheduler more than it is a test
@@ -188,7 +213,7 @@ class QueueManagerTests:
 
         f = Frame(
             frames.MESSAGE,
-            headers={"destination": dest, "message-id": uuid.uuid4()},
+            headers={"destination": dest, "message-id": str(uuid.uuid4())},
             body=b"Empty",
         )
         queue_manager.send(f)
@@ -198,7 +223,7 @@ class QueueManagerTests:
 
     def test_clear_transaction_frames(
         self, store: QueueStore, queue_manager: QueueManager
-    ):
+    ) -> None:
         """Test the clearing of transaction ACK frames."""
         dest = "/queue/tx"
 
@@ -219,13 +244,20 @@ class QueueManagerTests:
 
         queue_manager.clear_transaction_frames(conn1, "1")
 
-    def test_ack_basic(self, queue_manager: QueueManager):
+    @pytest.mark.parametrize(
+        ["id"],
+        [
+            (None,),
+            ("0",),
+        ],
+    )
+    def test_ack_basic(self, queue_manager: QueueManager, id: str | None) -> None:
         """Test reliable client (ACK) behavior."""
         dest = "/queue/ack-basic"
         conn1 = MockConnection()
         conn1.reliable_subscriber = True
 
-        queue_manager.subscribe(conn1, dest)
+        queue_manager.subscribe(conn1, dest, id=id)
 
         m1 = Frame(
             frames.MESSAGE, headers={"destination": dest}, body=b"Message body (1)"
@@ -246,20 +278,27 @@ class QueueManagerTests:
             frames.ACK,
             headers={"destination": dest, "message-id": m1.headers["message-id"]},
         )
-        queue_manager.ack(conn1, ack)
+        queue_manager.ack(conn1, ack, id=id)
 
         assert len(conn1.frames) == 2, "Expected 2 frames now, after ACK."
         subscription = conn1.frames[1].headers.pop("subscription", None)
-        assert subscription == 0
+        assert subscription == id
         assert conn1.frames[1] == m2
 
-    def test_ack_transaction(self, queue_manager: QueueManager):
+    @pytest.mark.parametrize(
+        ["id"],
+        [
+            (None,),
+            ("0",),
+        ],
+    )
+    def test_ack_transaction(self, queue_manager: QueueManager, id: str | None) -> None:
         """Test the reliable client (ACK) behavior with transactions."""
         dest = "/queue/ack-transaction"
         conn1 = MockConnection()
         conn1.reliable_subscriber = True
 
-        queue_manager.subscribe(conn1, dest)
+        queue_manager.subscribe(conn1, dest, id=id)
 
         m1 = Frame(
             frames.MESSAGE,
@@ -285,24 +324,24 @@ class QueueManagerTests:
             headers={
                 "destination": dest,
                 "transaction": "abc",
-                "message-id": m1.headers.get("message-id"),
+                "message-id": m1.headers["message-id"],
             },
         )
-        queue_manager.ack(conn1, ack, transaction="abc")
+        queue_manager.ack(conn1, ack, transaction="abc", id=id)
 
         ack = Frame(
             frames.ACK,
             headers={
                 "destination": dest,
                 "transaction": "abc",
-                "message-id": m2.headers.get("message-id"),
+                "message-id": m2.headers["message-id"],
             },
         )
-        queue_manager.ack(conn1, ack, transaction="abc")
+        queue_manager.ack(conn1, ack, transaction="abc", id=id)
 
         assert len(conn1.frames) == 2, "Expected 2 frames now, after ACK."
         subscription = conn1.frames[1].headers.pop("subscription", None)
-        assert subscription == 0
+        assert subscription == id
         assert conn1.frames[1] == m2
 
         queue_manager.resend_transaction_frames(conn1, transaction="abc")
@@ -313,7 +352,7 @@ class QueueManagerTests:
 
     def test_disconnect_pending_frames(
         self, store: QueueStore, queue_manager: QueueManager
-    ):
+    ) -> None:
         """Test a queue disconnect when there are pending frames."""
         dest = "/queue/disconnect-pending-frames"
         conn1 = MockConnection()

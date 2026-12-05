@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import io
 import logging
-import re
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from coilmq.exception import ProtocolError
 
@@ -44,11 +43,13 @@ class EmptyBuffer(Exception):
 def parse_headers(
     buff: io.BytesIO, encoding: str | None = None
 ) -> tuple[str, OrderedDict[str, str]]:
-    """Parses buffer and returns command and headers as strings.
+    """Extract a frame's command name and headers.
 
     :param buff: The buffer from which to extract the command and headers
     :param encoding: The name of the encoding to use; if `None`, use `"stomp1.0"`.
+
     :returns: The command name and headers
+
     :raises EmptyBuffer: if the buffer does not contain at least a command name.
 
     """
@@ -79,11 +80,21 @@ def parse_headers(
     return command, headers
 
 
-def parse_body(buff, headers):
-    """:param buff: Buffer containing frame
-    :type buff: io.BytesIO
-    :param headers: Dictionary of headers
-    :type headers: dict
+def parse_body(buff: io.BytesIO, headers: dict[str, str]) -> bytes:
+    r"""Extract the body portion of a STOMP frame from a buffer.
+
+    On success, ``buff``\ 's stream position is at the first byte after the body's
+    terminator octet.
+
+    :param buff: A stream whose position is set to the start of a STOMP frame's body.
+    :param headers: The headers parsed from this frame.
+
+    :returns: The body portion of the frame.
+
+    :raises IncompleteFrame: if ``headers`` contains a ``content-length`` header and
+        ``buff`` contains fewer than ``content-length`` bytes.
+    :raises BodyNotTerminated: if the NULL octet, ``b"\x00"``, does not appear
+        immediately after the body.
 
     """
     content_length = int(headers.get("content-length", -1))
@@ -116,7 +127,7 @@ class Frame:
     def __init__(
         self,
         cmd: str,
-        headers: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
         body: bytes | None = None,
     ) -> None:
         self.cmd = cmd
@@ -126,8 +137,7 @@ class Frame:
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}({{cmd={self.cmd!r}, headers=[{self.headers!r}], body={self.body!r}}})"
 
-    def __eq__(self, other):
-        """Override equality checking to test for matching command, headers, and body."""
+    def __eq__(self, other: object) -> bool:
         return all([
             isinstance(other, Frame),
             self.cmd == other.cmd,
@@ -136,12 +146,13 @@ class Frame:
         ])
 
     @classmethod
-    def from_buffer(cls, buff, encoding: str | None = None) -> Self:
-        """Construct a `Frame` from the contents of ``buff``.
+    def from_buffer(cls, buff: io.BytesIO, encoding: str | None = None) -> Self:
+        """Construct a frame from the contents of ``buff``.
 
-        :param buff: The buffer from which to read
-        :param encoding: The name of the header encoding; if `None`, use `"stomp1.0"`
-        :returns: a `Frame` instance
+        :param buff: The buffer from which to read.
+        :param encoding: The name of the header encoding; if `None`, use `"stomp1.0"`.
+
+        :returns: A frame.
 
         """
         cmd, headers = parse_headers(buff, encoding)
@@ -185,170 +196,106 @@ class Frame:
 
 
 class ConnectedFrame(Frame):
-    """A CONNECTED server frame (response to CONNECT).
+    """A ``CONNECTED`` server frame.
 
-    @ivar session: The (throw-away) session ID to include in response.
-    @type session: str
+    This frame is sent in response to a ``CONNECT`` frame.
+
+    :param session: The session id to include in response.
+    :param extra_headers: Headers to include in the outgoing message.
+
     """
 
     def __init__(
         self,
         session: str,
-        extra_headers: dict[str, Any] | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> None:
-        """:param session: The (throw-away) session ID to include in response.
-        :type session: str
-        """
         super().__init__(cmd=CONNECTED, headers=extra_headers)
         self.headers["session"] = session
 
 
-class HeaderValue:
-    """An descriptor class that can be used when a calculated header value is needed.
-
-    This class is a descriptor, implementing  __get__ to return the calculated value.
-
-    For example, to use this class to generate the content-length header:
-
-        >>> body = 'asdf'
-        >>> headers = {}
-        >>> headers['content-length'] = HeaderValue(calculator=lambda: len(body))
-        >>> str(headers['content-length'])
-        '4'
-
-    :var calc: The calculator function.
-    :vartype calc: callable
-    """
-
-    def __init__(self, calculator):
-        """:param calculator: The calculator callable that will yield the desired value.
-        :type calculator: callable
-        """
-        if not callable(calculator):
-            raise TypeError(f"Non-callable param: {calculator}")
-        self.calc = calculator
-
-    def __get__(self, obj, objtype):
-        return self.calc()
-
-    def __str__(self):
-        return str(self.calc())
-
-    def __set__(self, obj, value):
-        self.calc = value
-
-    def __repr__(self):
-        return f"<{self.__class__.__name__} calculator={self.calc}>"
-
-
 class ErrorFrame(Frame):
-    """An ERROR server frame."""
+    """An ``ERROR`` server frame.
+
+    :param message: The text of an error message.
+    :param body: An optional frame body.
+    :param extra_headers: Headers to include in the outgoing message.
+
+    """
 
     def __init__(
         self,
         message: str,
         body: bytes | None = None,
-        extra_headers: dict[str, Any] | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> None:
-        """:param body: The message body bytes.
-        :type body: str
-        """
         super().__init__(cmd=ERROR, headers=extra_headers, body=body)
         self.headers["message"] = message
-        self.headers["content-length"] = HeaderValue(calculator=lambda: len(self.body))
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<{self.__class__.__name__} message={self.headers['message']!r}>"
 
 
 class ReceiptFrame(Frame):
-    """A RECEIPT server frame."""
+    """A ``RECEIPT`` server frame.
+
+    :param receipt: The receipt message id.
+    :param extra_headers: Headers to include in the outgoing message.
+
+    """
 
     def __init__(
         self,
         receipt: str,
-        extra_headers: dict[str, Any] | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> None:
-        """:param receipt: The receipt message ID.
-        :type receipt: str
-        """
         super().__init__(RECEIPT, headers=extra_headers)
         self.headers["receipt-id"] = receipt
 
 
 class FrameBuffer:
-    r"""A customized version of the StompBuffer class from Stomper project that returns frame objects
-    and supports iteration.
+    r"""Accumulate data and provide an iterator over frames.
 
-    This version of the parser also assumes that stomp messages with no content-length
-    end in a simple \\x00 char, not \\x00\\n as is assumed by
-    ``stomper.stompbuffer.StompBuffer``. Additionally, this class differs from Stomper version
-    by conforming to PEP-8 coding style.
-
-    This class can be used to smooth over a transport that may provide partial frames (or
-    may provide multiple frames in one data buffer).
-
-    :var _buffer: The internal byte buffer.
-    :vartype _buffer: io.BytesIO
-    :var debug: Log extra parsing debug (logs will be DEBUG level).
-    :vartype debug: bool
+    This class can be used to smooth over a transport that may provide partial
+    frames or may provide multiple frames in one data buffer.
 
     """
 
-    # regexp to check that the buffer starts with a command.
-    command_re = re.compile("^(.+?)\n")
-
-    # regexp to remove everything up to and including the first
-    # instance of '\x00' (used in resyncing the buffer).
-    sync_re = re.compile("^.*?\x00")
-
-    # regexp to determine the content length. The buffer should always start
-    # with a command followed by the headers, so the content-length header will
-    # always be preceded by a newline.  It may not always proceeded by a
-    # newline, though!
-    content_length_re = re.compile("\ncontent-length\\s*:\\s*(\\d+)\\s*(\n|$)")
-
-    def __init__(self):
+    def __init__(self) -> None:
         self._buffer = io.BytesIO()
         self._pointer = 0
         self.debug = False
         self.log = logging.getLogger(f"{self.__module__}.{self.__class__.__name__}")
 
-    def clear(self):
-        """Clears (empties) the internal buffer."""
+    def clear(self) -> None:
+        """Clear the internal buffer."""
         self._buffer = io.BytesIO()
 
-    def buffer_len(self):
-        """:returns: Number of bytes in the internal buffer.
-        :rtype: int
-        """
+    def buffer_len(self) -> int:
+        """Return the number of bytes in the internal buffer."""
         return self._buffer.getbuffer().nbytes
 
-    def buffer_empty(self):
-        """:returns: :py:obj:`True` if buffer is empty, :py:obj:`False` otherwise.
-        :rtype: bool
-        """
+    def buffer_empty(self) -> bool:
+        """Return `True` if the internal buffer is empty, `False` otherwise."""
         return self._buffer.getbuffer().nbytes > 0
 
-    def append(self, data):
-        """Appends bytes to the internal buffer (may or may not contain full stomp frames).
+    def append(self, data: bytes) -> None:
+        """Append to the internal buffer.
 
-        :param data: The bytes to append.
-        :type data: bytes
+        :param data: The content to append.
+
         """
         self._buffer.write(data)
 
-    def extract_frame(self):
-        """Pulls one complete frame off the buffer and returns it.
+    def extract_frame(self) -> Frame | None:
+        """Return the next frame from the internal buffer.
 
-        If there is no complete message in the buffer, returns None.
+        The buffer may contain more than one frame.  Users of this class should therefore
+        call this method in a loop (or use the instance as an iterator) until no frames
+        remain.
 
-        Note that the buffer can contain more than once message. You
-        should therefore call this method in a loop (or use iterator
-        functionality exposed by class) until None returned.
+        :returns: The next frame from the buffer, or `None` if no frame is present.
 
-        :returns: The next complete frame in the buffer.
-        :rtype: Frame
         """
         self._buffer.seek(self._pointer, 0)
         try:
@@ -362,15 +309,12 @@ class FrameBuffer:
 
         return f
 
-    def __iter__(self):
+    def __iter__(self) -> Self:
         """Returns an iterator object."""
         return self
 
-    def __next__(self):
-        """Return the next STOMP message in the buffer (supporting iteration).
-
-        :rtype: Frame
-        """
+    def __next__(self) -> Frame:
+        """Return the next frame from the internal buffer."""
         msg = self.extract_frame()
         if not msg:
             raise StopIteration()

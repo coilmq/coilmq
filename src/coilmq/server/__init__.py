@@ -43,4 +43,9 @@ class StompConnection(abc.ABC):
         """Send the frame to the client associated with this connection.
 
         :param frame: The STOMP frame to send.
+
         """
+
+    @abc.abstractmethod
+    def send_heartbeat(self) -> None:
+        """Send an EOL to connected socket client."""
