@@ -140,12 +140,12 @@ class Frame:
         return f"{self.__class__.__name__}({{cmd={self.cmd!r}, headers=[{self.headers!r}], body={self.body!r}}})"
 
     def __eq__(self, other: object) -> bool:
-        return all([
-            isinstance(other, Frame),
-            self.cmd == other.cmd,
-            self.headers == other.headers,
-            self.body == other.body,
-        ])
+        return (
+            isinstance(other, Frame)
+            and self.cmd == other.cmd
+            and self.headers == other.headers
+            and self.body == other.body
+        )
 
     @classmethod
     def from_buffer(cls, buff: io.BytesIO, encoding: str | None = None) -> Self:
