@@ -184,8 +184,8 @@ class STOMP10(AbstractSTOMP):
         :raises ProtocolError: if required headers are missing.
 
         """
-        ack = frame.headers.get("ack")
-        reliable = ack and ack.lower() == "client"
+        ack = frame.headers.get("ack", "auto")
+        reliable = ack == "client"
 
         self.engine.connection.reliable_subscriber = reliable
 
