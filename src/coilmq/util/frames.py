@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import logging
 from collections import OrderedDict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from coilmq.exception import ProtocolError
 
@@ -26,6 +26,9 @@ ACK = "ACK"
 NACK = "NACK"
 STOMP = "STOMP"
 DISCONNECT = "DISCONNECT"
+
+
+NULL: Final[bytes] = b"\x00"
 
 
 class IncompleteFrame(Exception):
@@ -102,16 +105,15 @@ def parse_body(buff: io.BytesIO, headers: dict[str, str]) -> bytes:
     if content_length >= 0:
         if len(body) < content_length:
             raise IncompleteFrame()
-        terminator = buff.read(1).decode()
-        if not terminator:
+        terminator = buff.read(len(NULL))
+        if terminator != NULL:
             raise BodyNotTerminated()
     else:
         # no content length
-        body, terminator, rest = body.partition(b"\x00")
-        if not terminator:
+        body, terminator, rest = body.partition(NULL)
+        if terminator != NULL:
             raise BodyNotTerminated()
-        else:
-            buff.seek(-len(rest), 2)
+        buff.seek(-len(rest), 2)
 
     return body
 
