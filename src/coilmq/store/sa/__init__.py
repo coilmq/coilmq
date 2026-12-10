@@ -1,5 +1,10 @@
 """Queue storage module that uses SQLAlchemy to access queue information and frames in a database."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import sqlalchemy
 from sqlalchemy import MetaData, engine_from_config
 from sqlalchemy.orm import scoped_session, sessionmaker
 from sqlalchemy.sql import distinct, func, select
@@ -7,6 +12,9 @@ from sqlalchemy.sql import distinct, func, select
 from coilmq.config import CONFIG
 from coilmq.store import QueueStore
 from coilmq.store.sa import meta, model
+
+if TYPE_CHECKING:
+    from coilmq.util.frames import Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -23,7 +31,7 @@ See the License for the specific language governing permissions and
 limitations under the License."""
 
 
-def make_sa():
+def make_sa() -> SAQueue:
     """Factory to creates a SQLAlchemy queue store, pulling config values from the CoilMQ configuration."""
     configuration = dict(CONFIG.items("coilmq"))
     engine = engine_from_config(configuration, "qstore.sqlalchemy.")
@@ -32,15 +40,14 @@ def make_sa():
     return store
 
 
-def init_model(engine, create=True, drop=False):
+def init_model(
+    engine: sqlalchemy.engine.Engine, create: bool = True, drop: bool = False
+) -> None:
     """Initializes the shared SQLAlchemy state in the :mod:`coilmq.store.sa.model` module.
 
     :param engine: The SQLAlchemy engine instance.
-    :type engine: sqlalchemy.engine.Engine
     :param create: Whether to create the tables (if they do not exist).
-    :type create: bool
     :param drop: Whether to drop the tables (if they exist).
-    :type drop: bool
 
     """
     meta.engine = engine
@@ -66,15 +73,7 @@ class SAQueue(QueueStore):
     need to use synchronization locks to guard calls to the methods in this store implementation.
     """
 
-    def enqueue(self, destination, frame):
-        """Store message (frame) for specified destination.
-
-        :param destination: The destination queue name for this message (frame).
-        :type destination: str
-        :param frame: The message (frame) to send to specified destination.
-        :type frame: coilmq.util.frames.Frame
-
-        """
+    def enqueue(self, destination: str, frame: Frame) -> None:
         session = meta.Session()
         message_id = frame.headers.get("message-id")
         if not message_id:
@@ -85,16 +84,7 @@ class SAQueue(QueueStore):
         session.execute(ins)
         session.commit()
 
-    def dequeue(self, destination):
-        """Removes and returns an item from the queue (or :py:obj:`None` if no items in queue).
-
-        :param destination: The queue name (destination).
-        :type destination: str
-
-        :returns: The first frame in the specified queue, or :py:obj:`None` if there are
-            none.
-        :rtype: coilmq.util.frames.Frame
-        """
+    def dequeue(self, destination: str) -> Frame | None:
         session = meta.Session()
 
         try:
@@ -128,15 +118,7 @@ class SAQueue(QueueStore):
             session.commit()
             return frame
 
-    def has_frames(self, destination):
-        """Whether specified queue has any frames.
-
-        :param destination: The queue name (destination).
-        :type destination: str
-
-        :returns: Whether there are any frames in the specified queue.
-        :rtype: bool
-        """
+    def has_frames(self, destination: str) -> bool:
         session = meta.Session()
         sel = select([model.frames_table.c.message_id]).where(
             model.frames_table.c.destination == destination
@@ -146,15 +128,7 @@ class SAQueue(QueueStore):
         first = result.fetchone()
         return first is not None
 
-    def size(self, destination):
-        """Size of the queue for specified destination.
-
-        :param destination: The queue destination (e.g. /queue/foo)
-        :type destination: str
-
-        :returns: The number of frames in specified queue.
-        :rtype: int
-        """
+    def size(self, destination: str) -> int:
         session = meta.Session()
         sel = select([func.count(model.frames_table.c.message_id)]).where(
             model.frames_table.c.destination == destination
@@ -166,17 +140,12 @@ class SAQueue(QueueStore):
         else:
             return int(first[0])
 
-    def destinations(self):
-        """Provides a list of destinations (queue "addresses") available.
-
-        :returns: A list of the destinations available.
-        :rtype: set
-        """
+    def destinations(self) -> set[str]:
         session = meta.Session()
         sel = select([distinct(model.frames_table.c.destination)])
         result = session.execute(sel)
         return {r[0] for r in result.fetchall()}
 
-    def close(self):
-        """Closes the databases, freeing any resources (and flushing any unsaved changes to disk)."""
+    def close(self) -> None:
+        """Close databases and flush unsaved changes."""
         meta.Session.remove()

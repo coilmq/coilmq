@@ -1,7 +1,15 @@
-"""Storage containers for durable queues and (planned) durable topics."""
+"""Storage containers for durable queues."""
+
+from __future__ import annotations
 
 import abc
 import logging
+from typing import TYPE_CHECKING
+
+from typing_extensions import Self
+
+if TYPE_CHECKING:
+    from coilmq.util.frames import Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -19,131 +27,112 @@ limitations under the License."""
 
 
 class QueueStore(abc.ABC):
-    """Abstract base class for queue storage.
+    """Base class for queues backed by some kind of storage.
 
-    Extensions/implementations of this class must be thread-safe.
+    Implementations of this class must be thread-safe.
 
-    :var log: A logger for this class.
-    :vartype log: logging.Logger
     """
 
-    def __init__(self):
-        """A base constructor that sets up logging.
-
-        If you extend this class, you should either call this method or at minimum make sure these values
-        get set.
-        """
+    def __init__(self) -> None:
         self.log = logging.getLogger(f"{self.__module__}.{self.__class__.__name__}")
 
     @abc.abstractmethod
-    def enqueue(self, destination, frame):
-        """Store message (frame) for specified destination.
+    def enqueue(self, destination: str, frame: Frame) -> None:
+        """Add a frame to a queue.
 
-        :param destination: The destination queue name for this message (frame).
-        :type destination: str
-        :param frame: The message (frame) to send to specified destination.
-        :type frame: coilmq.util.frames.Frame
+        :param destination: The name of the queue.
+        :param frame: The message to enqueue.
 
         """
 
     @abc.abstractmethod
-    def dequeue(self, destination):
-        """Removes and returns an item from the queue (or :py:obj:`None` if no items in queue).
+    def dequeue(self, destination: str) -> Frame | None:
+        """Remove and return a frame from the queue.
 
-        :param destination: The queue name (destination).
-        :type destination: str
+        :param destination: The name of the queue.
 
-        :returns: The first frame in the specified queue, or :py:obj:`None` if there are
-            none.
-        :rtype: coilmq.util.frames.Frame
+        :returns: The first frame in the specified queue, or `None` if the queue
+            contains no messages.
+
         """
 
-    def requeue(self, destination, frame):
-        """Requeue a message (frame) for storing at specified destination.
+    def requeue(self, destination: str, frame: Frame) -> None:
+        """Requeue a frame.
 
-        :param destination: The destination queue name for this message (frame).
-        :type destination: str
-        :param frame: The message (frame) to send to specified destination.
-        :type frame: coilmq.util.frames.Frame
+        :param destination: The name of the queue.
+        :param frame: The message to requeue.
 
         """
         self.enqueue(destination, frame)
 
-    def size(self, destination):
-        """Size of the queue for specified destination.
+    def size(self, destination: str) -> int:
+        """Return the number of frames in a given queue.
 
-        :param destination: The queue destination (e.g. /queue/foo)
-        :type destination: str
+        :param destination: The name of the queue.
 
-        :returns: The number of frames in specified queue.
-        :rtype: int
+        :returns: The number of frames in the queue.
+
         """
         raise NotImplementedError()
 
-    def has_frames(self, destination):
-        """Whether specified destination has any frames.
+    def has_frames(self, destination: str) -> bool:
+        """Return `True` if a queue has any queued frames.
 
-        Default implementation uses :meth:`QueueStore.size` to determine if there
-        are any frames in queue.  Subclasses may choose to optimize this.
+        The default implementation uses `~QueueStore.size` to determine if there are any
+        frames in the queue.  Subclasses may override this method.
 
-        :param destination: The queue destination (e.g. /queue/foo)
-        :type destination: str
+        :param destination: The name of the queue.
 
-        :returns: The number of frames in specified queue.
-        :rtype: int
+        :returns: `True` if the queue contains at least one frame, otherwise `False`.
+
         """
         return self.size(destination) > 0
 
-    def destinations(self):
-        """Provides a set of destinations (queue "addresses") available.
-
-        :returns: A list of the destinations available.
-        :rtype: set
-        """
+    def destinations(self) -> set[str]:
+        """Return the names of all queues."""
         raise NotImplementedError
 
-    def close(self):  # ruff: ignore[empty-method-without-abstract-decorator]
-        """May be implemented to perform any necessary cleanup operations when store is closed."""
+    def close(self) -> None:  # ruff: ignore[empty-method-without-abstract-decorator]
+        """Close the store.
 
-    # This is intentionally not synchronized, since it does not directly
-    # expose any shared data.
-    def frames(self, destination):
-        """Returns an iterator for frames in specified queue.
+        The default implementation of this method does nothing.  Subclasses may override
+        this method.
 
-        The iterator simply wraps calls to L{dequeue} method, so the order of the
-        frames from the iterator will be the reverse of the order in which the
-        frames were enqueued.
+        """
 
-        :param destination: The queue destination (e.g. /queue/foo)
-        :type destination: str
+    def frames(self, destination: str) -> QueueFrameIterator:
+        """Returns an iterator for frames in the queue.
+
+        :param destination: The name of the queue.
+
         """
         return QueueFrameIterator(self, destination)
 
 
 class QueueFrameIterator:
-    """Provides an ``iterable`` over the frames for a specified destination in a queue.
+    """Iterate over the frames from a single queue.
 
-    :var store: The queue store.
-    :vartype store: coilmq.store.QueueStore
-    :var destination: The destination for this iterator.
-    :vartype destination: str
+    The frames are returned in the reverse of the order they were enqueued.
+
+    :param store: The queue store.
+    :param destination: The name of the queue.
 
     """
 
-    def __init__(self, store, destination):
+    def __init__(self, store: QueueStore, destination: str) -> None:
         self.store = store
         self.destination = destination
 
-    def __iter__(self):
+    def __iter__(self) -> Self:
         return self
 
-    def __next__(self):
+    def __next__(self) -> Frame:
         frame = self.store.dequeue(self.destination)
         if not frame:
             raise StopIteration()
         return frame
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.store.size(self.destination)
 
 

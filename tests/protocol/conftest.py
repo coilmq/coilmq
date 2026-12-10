@@ -16,9 +16,12 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def engine(protocol: type[STOMP11 | STOMP12]) -> Generator[StompEngine, None, None]:
+def engine(
+    connection: MockConnection,
+    protocol: type[STOMP11 | STOMP12],
+) -> Generator[StompEngine, None, None]:
     engine = StompEngine(
-        connection=MockConnection(),
+        connection=connection,
         queue_manager=MockQueueManager(),
         topic_manager=MockTopicManager(),
         authenticator=None,
@@ -29,3 +32,8 @@ def engine(protocol: type[STOMP11 | STOMP12]) -> Generator[StompEngine, None, No
         yield engine
     finally:
         engine.unbind()
+
+
+@pytest.fixture
+def connection() -> MockConnection:
+    return MockConnection()

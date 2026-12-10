@@ -1,10 +1,16 @@
 """Queue storage module that uses thread-safe, in-memory data structures."""
 
+from __future__ import annotations
+
 from collections import defaultdict, deque
+from typing import TYPE_CHECKING
 
 import wrapt
 
 from coilmq.store import QueueStore
+
+if TYPE_CHECKING:
+    from coilmq.util.frames import Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -24,40 +30,29 @@ limitations under the License."""
 class MemoryQueue(QueueStore):
     """A QueueStore implementation that stores messages in memory."""
 
-    def __init__(self):
-        QueueStore.__init__(self)
+    def __init__(self) -> None:
+        super().__init__()
         self._messages = defaultdict(deque)
 
     @wrapt.synchronized
-    def enqueue(self, destination, frame):
+    def enqueue(self, destination: str, frame: Frame) -> None:
         self._messages[destination].appendleft(frame)
 
     @wrapt.synchronized
-    def dequeue(self, destination):
+    def dequeue(self, destination: str) -> Frame | None:
         try:
             return self._messages[destination].pop()
         except IndexError:
             return None
 
     @wrapt.synchronized
-    def size(self, destination):
-        """Size of the queue for specified destination.
-
-        :param destination: The queue destination (e.g. /queue/foo)
-        :type destination: str
-        """
+    def size(self, destination: str) -> int:
         return len(self._messages[destination])
 
     @wrapt.synchronized
-    def has_frames(self, destination):
-        """Whether this queue has frames for the specified destination."""
+    def has_frames(self, destination: str) -> bool:
         return bool(self._messages[destination])
 
     @wrapt.synchronized
-    def destinations(self):
-        """Provides a list of destinations (queue "addresses") available.
-
-        :returns: A list of the destinations available.
-        :rtype: set
-        """
+    def destinations(self) -> set[str]:
         return set(self._messages.keys())

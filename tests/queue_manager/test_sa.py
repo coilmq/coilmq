@@ -29,7 +29,6 @@ def store() -> SAQueue:
 
     Can be overridden by subclasses that wish to change out any queue store parameters.
 
-    :rtype: QueueStore
     """
     data_dir = os.path.join(os.getcwd(), "data")
     os.makedirs(data_dir, exist_ok=True)

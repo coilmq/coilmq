@@ -33,7 +33,6 @@ def store(tmp_path: Path) -> DbmQueue:
 
     Can be overridden by subclasses that wish to change out any queue store parameters.
 
-    :rtype: QueueStore
     """
     data_dir = tmp_path / "data"
     data_dir.mkdir()

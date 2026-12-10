@@ -1,7 +1,9 @@
 """Tests for the scheduler implementation."""
 
 from coilmq.scheduler import FavorReliableSubscriberScheduler
-from tests.mock import MockSubscription
+from coilmq.subscription import Subscription
+from coilmq.util.frames import MESSAGE, Frame
+from tests.mock import MockConnection
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -21,16 +23,16 @@ limitations under the License."""
 class TestFavorReliableSubscriberScheduler:
     """Test :class:`FavorReliableSubscriberScheduler`."""
 
-    def test_choice(self):
+    def test_choice(self) -> None:
         """Test :meth:`FavorReliableSubscriberScheduler.choice`."""
         sched = FavorReliableSubscriberScheduler()
 
-        sub1 = MockSubscription()
+        sub1 = Subscription(MockConnection())
         sub1.connection.reliable_subscriber = True
 
-        sub2 = MockSubscription()
+        sub2 = Subscription(MockConnection())
         sub2.connection.reliable_subscriber = False
 
-        choice = sched.choice((sub1, sub2), None)
+        choice = sched.choice([sub1, sub2], Frame(MESSAGE))
 
         assert choice is sub1, "Expected reliable connection to be selected."

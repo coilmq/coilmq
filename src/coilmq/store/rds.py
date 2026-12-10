@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import pickle
 import sys
+from typing import TYPE_CHECKING
 
 import wrapt
 
@@ -10,6 +13,11 @@ except ImportError:  # pragma: no cover
 
 from coilmq.config import CONFIG
 from coilmq.store import QueueStore
+
+if TYPE_CHECKING:
+    from configparser import ConfigParser
+
+    from coilmq.util.frames import Frame
 
 __authors__ = (
     '"Hans Lellelid" <hans@xmpl.org>',
@@ -29,7 +37,7 @@ See the License for the specific language governing permissions and
 limitations under the License."""
 
 
-def make_redis_store(cfg=None):
+def make_redis_store(cfg: ConfigParser | None = None) -> RedisQueueStore:
     return RedisQueueStore(
         redis_conn=redis.Redis(**dict((cfg or CONFIG).items("redis")))
     )
@@ -38,33 +46,33 @@ def make_redis_store(cfg=None):
 class RedisQueueStore(QueueStore):
     """Simple Queue with Redis Backend."""
 
-    def __init__(self, redis_conn=None):
+    def __init__(self, redis_conn: redis.Redis | None = None) -> None:
         """The default connection parameters are: host='localhost', port=6379, db=0."""
-        self.__db = redis_conn or redis.Redis()
         super().__init__()
+        self.__db = redis_conn or redis.Redis()
 
     @wrapt.synchronized
-    def enqueue(self, destination, frame):
+    def enqueue(self, destination: str, frame: Frame) -> None:
         self.__db.rpush(destination, pickle.dumps(frame))
 
     @wrapt.synchronized
-    def dequeue(self, destination):
+    def dequeue(self, destination: str) -> Frame | None:
         item = self.__db.lpop(destination)
         if item:
             return pickle.loads(item)
 
     @wrapt.synchronized
-    def requeue(self, destination, frame):
+    def requeue(self, destination: str, frame: Frame) -> None:
         self.enqueue(destination, frame)
 
     @wrapt.synchronized
-    def size(self, destination):
+    def size(self, destination: str) -> int:
         return self.__db.llen(destination)
 
     @wrapt.synchronized
-    def has_frames(self, destination):
+    def has_frames(self, destination: str) -> bool:
         return self.size(destination) > 0
 
     @wrapt.synchronized
-    def destinations(self):
-        return self.__db.keys()
+    def destinations(self) -> set[str]:
+        return {k if isinstance(k, str) else k.decode() for k in self.__db.keys()}  # ruff: ignore[in-dict-keys]

@@ -38,7 +38,7 @@ class TestFrameBuffer:
         """Test extracting a single frame."""
         sb = FrameBuffer()
         m1 = Frame(
-            frames.CONNECT, {"session": uuid.uuid4()}, b"This is the body"
+            frames.CONNECT, {"session": str(uuid.uuid4())}, b"This is the body"
         ).pack()
         sb.append(m1)
         msg = sb.extract_frame()
@@ -51,7 +51,10 @@ class TestFrameBuffer:
         binmsg = b"\x00\x00HELLO\x00\x00DONKEY\x00\x00"
         m1 = Frame(
             frames.SEND,
-            OrderedDict({"content-length": len(binmsg), "x-other-header": "value"}),
+            OrderedDict({
+                "content-length": str(len(binmsg)),
+                "x-other-header": "value",
+            }),
             binmsg,
         ).pack()
         sb.append(m1)
@@ -67,6 +70,7 @@ class TestFrameBuffer:
         sb = FrameBuffer()
         sb.append(m1)
         f1 = sb.extract_frame()
+        assert f1 is not None
         assert f1.cmd == frames.CONNECT
         assert f1.body == b"0123456789"
 
@@ -76,7 +80,9 @@ class TestFrameBuffer:
 
         sb.append(m2)
         f2 = sb.extract_frame()
+        assert f2 is not None
         f3 = sb.extract_frame()
+        assert f3 is not None
 
         assert f2.cmd == frames.SUBSCRIBE
         assert f2.body == b""
@@ -90,7 +96,7 @@ class TestFrameBuffer:
         """Test the iteration feature of our buffer."""
         sb = FrameBuffer()
         m1 = Frame(
-            frames.CONNECT, {"session": uuid.uuid4()}, b"This is the body"
+            frames.CONNECT, {"session": str(uuid.uuid4())}, b"This is the body"
         ).pack()
         m2 = Frame(
             frames.SEND, {"destination": "/queue/sample"}, b"This is the body-2"

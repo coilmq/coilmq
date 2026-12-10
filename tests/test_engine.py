@@ -36,15 +36,20 @@ limitations under the License."""
 
 
 @pytest.fixture
-def engine(request: pytest.FixtureRequest) -> Generator[StompEngine, None, None]:
+def engine(
+    connection: MockConnection,
+    queue_manager: MockQueueManager,
+    topic_manager: MockTopicManager,
+    request: pytest.FixtureRequest,
+) -> Generator[StompEngine, None, None]:
     authenticator: Authenticator | None = (
         request.param if hasattr(request, "param") else None
     )
 
     engine = StompEngine(
-        connection=MockConnection(),
-        queue_manager=MockQueueManager(),
-        topic_manager=MockTopicManager(),
+        connection=connection,
+        queue_manager=queue_manager,
+        topic_manager=topic_manager,
         authenticator=authenticator,
         protocol=STOMP10,
     )
@@ -53,6 +58,21 @@ def engine(request: pytest.FixtureRequest) -> Generator[StompEngine, None, None]
         yield engine
     finally:
         engine.unbind()
+
+
+@pytest.fixture
+def connection() -> MockConnection:
+    return MockConnection()
+
+
+@pytest.fixture
+def queue_manager() -> MockQueueManager:
+    return MockQueueManager()
+
+
+@pytest.fixture
+def topic_manager() -> MockTopicManager:
+    return MockTopicManager()
 
 
 def assertErrorFrame(frame: Frame, msgsub: str) -> None:
@@ -69,11 +89,14 @@ class TestEngine:
         assert engine.connected == True
 
     @pytest.mark.parametrize("engine", [MockAuthenticator()], indirect=["engine"])
-    def test_connect_auth(self, engine: StompEngine) -> None:
+    def test_connect_auth(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
         """Test the CONNECT command when auth is required."""
         assert engine.connected == False
         engine.process_frame(Frame(frames.CONNECT))
-        assertErrorFrame(engine.connection.frames[-1], "Authentication failed")
+
+        assertErrorFrame(connection.frames[-1], "Authentication failed")
         assert engine.connected == False
 
         engine.process_frame(
@@ -87,20 +110,31 @@ class TestEngine:
         )
         assert engine.connected == True
 
-    def test_subscribe_noack(self, engine: StompEngine) -> None:
+    def test_subscribe_noack(
+        self,
+        queue_manager: MockQueueManager,
+        topic_manager: MockTopicManager,
+        engine: StompEngine,
+    ) -> None:
         """Test subscribing to topics and queues w/ no ACK."""
         engine.process_frame(Frame(frames.CONNECT))
         engine.process_frame(
             Frame(frames.SUBSCRIBE, headers={"destination": "/queue/bar"})
         )
-        assert engine.connection in engine.queue_manager.queues["/queue/bar"]
+        assert engine.connection in queue_manager.queues["/queue/bar"]
 
         engine.process_frame(
             Frame(frames.SUBSCRIBE, headers={"destination": "/foo/bar"})
         )
-        assert engine.connection in engine.topic_manager.topics["/foo/bar"]
+        assert engine.connection in topic_manager.topics["/foo/bar"]
 
-    def test_send(self, engine: StompEngine) -> None:
+    def test_send(
+        self,
+        connection: MockConnection,
+        queue_manager: MockQueueManager,
+        topic_manager: MockTopicManager,
+        engine: StompEngine,
+    ) -> None:
         """Test sending to a topic and queue."""
         engine.process_frame(Frame(frames.CONNECT))
 
@@ -108,19 +142,19 @@ class TestEngine:
             frames.SEND, headers={"destination": "/queue/foo"}, body=b"QUEUEMSG-BODY"
         )
         engine.process_frame(msg)
-        assert msg == engine.queue_manager.messages[-1]
+        assert msg == queue_manager.messages[-1]
 
         msg = Frame(
             frames.SEND, headers={"destination": "/topic/foo"}, body=b"TOPICMSG-BODY"
         )
         engine.process_frame(msg)
-        assert msg == engine.topic_manager.messages[-1]
+        assert msg == topic_manager.messages[-1]
 
         msg = Frame(frames.SEND, headers={}, body=b"TOPICMSG-BODY")
         engine.process_frame(msg)
-        assertErrorFrame(engine.connection.frames[-1], "Missing destination")
+        assertErrorFrame(connection.frames[-1], "Missing destination")
 
-    def test_receipt(self, engine: StompEngine) -> None:
+    def test_receipt(self, connection: MockConnection, engine: StompEngine) -> None:
         """Test pushing frames with a receipt specified."""
         engine.process_frame(Frame(frames.CONNECT))
 
@@ -131,7 +165,7 @@ class TestEngine:
             body=b"QUEUEMSG-BODY",
         )
         engine.process_frame(msg)
-        rframe = engine.connection.frames[-1]
+        rframe = connection.frames[-1]
         assert isinstance(rframe, ReceiptFrame)
         assert receipt_id == rframe.headers.get("receipt-id")
 
@@ -142,11 +176,13 @@ class TestEngine:
                 headers={"destination": "/queue/bar", "receipt": receipt_id},
             )
         )
-        rframe = engine.connection.frames[-1]
+        rframe = connection.frames[-1]
         assert isinstance(rframe, ReceiptFrame)
         assert receipt_id == rframe.headers.get("receipt-id")
 
-    def test_subscribe_ack(self, engine: StompEngine) -> None:
+    def test_subscribe_ack(
+        self, queue_manager: MockQueueManager, engine: StompEngine
+    ) -> None:
         """Test subscribing to a queue with ack=true."""
         engine.process_frame(Frame(frames.CONNECT))
         engine.process_frame(
@@ -155,20 +191,22 @@ class TestEngine:
             )
         )
         assert engine.connection.reliable_subscriber == True
-        assert engine.connection in engine.queue_manager.queues["/queue/bar"]
+        assert engine.connection in queue_manager.queues["/queue/bar"]
 
-    def test_unsubscribe(self, engine: StompEngine) -> None:
+    def test_unsubscribe(
+        self, queue_manager: MockQueueManager, engine: StompEngine
+    ) -> None:
         """Test the UNSUBSCRIBE command."""
         engine.process_frame(Frame(frames.CONNECT))
         engine.process_frame(
             Frame(frames.SUBSCRIBE, headers={"destination": "/queue/bar"})
         )
-        assert engine.connection in engine.queue_manager.queues["/queue/bar"]
+        assert engine.connection in queue_manager.queues["/queue/bar"]
 
         engine.process_frame(
             Frame(frames.UNSUBSCRIBE, headers={"destination": "/queue/bar"})
         )
-        assert engine.connection not in engine.queue_manager.queues["/queue/bar"]
+        assert engine.connection not in queue_manager.queues["/queue/bar"]
 
         engine.process_frame(
             Frame(frames.UNSUBSCRIBE, headers={"destination": "/invalid"})
@@ -182,7 +220,7 @@ class TestEngine:
         assert "abc" in engine.transactions
         assert len(engine.transactions["abc"]) == 0
 
-    def test_commit(self, engine: StompEngine) -> None:
+    def test_commit(self, topic_manager: MockTopicManager, engine: StompEngine) -> None:
         """Test transaction COMMIT."""
         engine.process_frame(Frame(frames.CONNECT))
 
@@ -210,20 +248,22 @@ class TestEngine:
             )
         )
 
-        assert len(engine.topic_manager.messages) == 0
+        assert len(topic_manager.messages) == 0
 
         engine.process_frame(Frame(frames.COMMIT, headers={"transaction": "abc"}))
 
-        assert len(engine.topic_manager.messages) == 2
+        assert len(topic_manager.messages) == 2
 
         assert len(engine.transactions) == 1
 
         engine.process_frame(Frame(frames.COMMIT, headers={"transaction": "123"}))
-        assert len(engine.topic_manager.messages) == 3
+        assert len(topic_manager.messages) == 3
 
         assert len(engine.transactions) == 0
 
-    def test_commit_invalid(self, engine: StompEngine) -> None:
+    def test_commit_invalid(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
         """Test invalid states for transaction COMMIT."""
         engine.process_frame(Frame(frames.CONNECT))
 
@@ -234,7 +274,7 @@ class TestEngine:
             body=b"ASDF",
         )
         engine.process_frame(f)
-        assertErrorFrame(engine.connection.frames[-1], "invalid transaction")
+        assertErrorFrame(connection.frames[-1], "invalid transaction")
 
         # Attempt to commit invalid transaction
         engine.process_frame(Frame(frames.COMMIT, headers={"transaction": "abc"}))
@@ -251,9 +291,9 @@ class TestEngine:
         engine.process_frame(Frame(frames.COMMIT, headers={"transaction": "abc"}))
 
         engine.process_frame(Frame(frames.COMMIT, headers={"transaction": "abc"}))
-        assertErrorFrame(engine.connection.frames[-1], "invalid transaction")
+        assertErrorFrame(connection.frames[-1], "invalid transaction")
 
-    def test_abort(self, engine: StompEngine) -> None:
+    def test_abort(self, topic_manager: MockTopicManager, engine: StompEngine) -> None:
         """Test transaction ABORT."""
         engine.process_frame(Frame(frames.CONNECT))
 
@@ -279,23 +319,25 @@ class TestEngine:
         )
         engine.process_frame(f3)
 
-        assert len(engine.topic_manager.messages) == 0
+        assert len(topic_manager.messages) == 0
 
         engine.process_frame(Frame(frames.ABORT, headers={"transaction": "abc"}))
-        assert len(engine.topic_manager.messages) == 0
+        assert len(topic_manager.messages) == 0
 
         assert len(engine.transactions) == 1
 
-    def test_abort_invalid(self, engine: StompEngine) -> None:
+    def test_abort_invalid(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
         """Test invalid states for transaction ABORT."""
         engine.process_frame(Frame(frames.CONNECT))
 
         engine.process_frame(Frame(frames.ABORT, headers={"transaction": "abc"}))
 
-        assertErrorFrame(engine.connection.frames[-1], "invalid transaction")
+        assertErrorFrame(connection.frames[-1], "invalid transaction")
 
         engine.process_frame(Frame(frames.BEGIN, headers={"transaction": "abc"}))
         engine.process_frame(Frame(frames.ABORT, headers={"transaction": "abc"}))
 
         engine.process_frame(Frame(frames.ABORT, headers={"transaction": "abc2"}))
-        assertErrorFrame(engine.connection.frames[-1], "invalid transaction")
+        assertErrorFrame(connection.frames[-1], "invalid transaction")

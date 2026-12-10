@@ -302,6 +302,8 @@ dependencies = [
     { name = "importlib-resources", marker = "python_full_version < '3.9'" },
     { name = "pid" },
     { name = "python-daemon" },
+    { name = "typing-extensions", version = "4.13.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.9'" },
+    { name = "typing-extensions", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.9'" },
     { name = "wrapt", version = "2.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.9'" },
     { name = "wrapt", version = "2.5.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.9'" },
 ]
@@ -361,6 +363,7 @@ requires-dist = [
     { name = "python-daemon", specifier = ">=3.1.2" },
     { name = "redis", marker = "extra == 'redis'", specifier = ">=6.1.1" },
     { name = "sqlalchemy", marker = "extra == 'sqlalchemy'", specifier = "<2" },
+    { name = "typing-extensions", specifier = ">=4.13.2" },
     { name = "wrapt", specifier = ">=2.0.1" },
 ]
 provides-extras = ["redis", "sqlalchemy"]
