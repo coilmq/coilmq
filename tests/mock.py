@@ -37,10 +37,6 @@ class MockConnection(StompConnection):
     def send_frame(self, frame: Frame) -> None:
         self.frames.append(frame)
 
-    def reset(self):
-        self.frames = []
-        self.heartbeat_count = 0
-
     def send_heartbeat(self) -> None:
         self.heartbeat_count += 1
 
@@ -55,9 +51,6 @@ class MockAuthenticator(Authenticator):
 
 class MockQueueManager:
     def __init__(self) -> None:
-        self.reset()
-
-    def reset(self):
         self.queues: defaultdict[str, set[StompConnection]] = defaultdict(set)
         self.acks: list[str] = []
         self.messages: list[Frame] = []
@@ -120,9 +113,6 @@ class MockQueueManager:
 
 class MockTopicManager:
     def __init__(self) -> None:
-        self.reset()
-
-    def reset(self):
         self.topics: defaultdict[str, set[StompConnection]] = defaultdict(set)
         self.messages: list[Frame] = []
 
