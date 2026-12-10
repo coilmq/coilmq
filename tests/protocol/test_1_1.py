@@ -12,6 +12,7 @@ from coilmq.util.frames import ErrorFrame, Frame
 
 if TYPE_CHECKING:
     from coilmq.engine import StompEngine
+    from tests.mock import MockConnection
 
 
 @pytest.fixture
@@ -21,7 +22,9 @@ def protocol() -> type[STOMP11]:
 
 
 class TestSTOMP11:
-    def test_heartbeat_from_server(self, engine: StompEngine) -> None:
+    def test_heartbeat_from_server(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
         engine.process_frame(
             Frame(
                 frames.CONNECT,
@@ -29,10 +32,12 @@ class TestSTOMP11:
             )
         )
         time.sleep(0.53)
-        assert abs(engine.connection.heartbeat_count - 5) < 1
+        assert abs(connection.heartbeat_count - 5) < 1
 
-    def test_no_heartbeat_from_client(self, engine: StompEngine) -> None:
-        engine.connection._last_data = datetime.now()
+    def test_no_heartbeat_from_client(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
+        connection._last_data = datetime.now()
         # FIXME: set the protocol's receive_heartbeat_interval to 50; see #64.
         engine.process_frame(
             Frame(
@@ -57,26 +62,28 @@ class TestSTOMP11:
         assert isinstance(engine.protocol, STOMP11)
         assert not engine.protocol.timer.is_running
 
-    def test_malformed_heartbeat(self, engine: StompEngine) -> None:
+    def test_malformed_heartbeat(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
         engine.process_frame(
             Frame(
                 frames.CONNECT,
                 headers={"heart-beat": "1.0,100", "accept-version": "1.1"},
             ),
         )
-        assert engine.connection.frames[-1].cmd == frames.ERROR
-        assert (
-            engine.connection.frames[-1].headers["message"] == "Malformed 'heart-beat'"
-        )
+        assert connection.frames[-1].cmd == frames.ERROR
+        assert connection.frames[-1].headers["message"] == "Malformed 'heart-beat'"
 
-    def test_protocol_version_common_exists(self, engine: StompEngine) -> None:
+    def test_protocol_version_common_exists(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
         engine.process_frame(
             Frame(
                 frames.CONNECT, headers={"heart-beat": "0,0", "accept-version": "1.1"}
             )
         )
-        assert engine.connection.frames[-1].cmd == frames.CONNECTED
-        assert "version" in engine.connection.frames[-1].headers
+        assert connection.frames[-1].cmd == frames.CONNECTED
+        assert "version" in connection.frames[-1].headers
 
     def test_nack_valid_frame(self, engine: StompEngine) -> None:
         engine.connected = True
@@ -84,10 +91,12 @@ class TestSTOMP11:
             Frame(frames.NACK, headers={"message-id": "1", "subscription": "foo"})
         )
 
-    def test_nack_invalid_frame(self, engine: StompEngine) -> None:
+    def test_nack_invalid_frame(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
         engine.connected = True
 
         engine.process_frame(Frame(frames.NACK, headers={"subscription": "foo"}))
-        assert isinstance(engine.connection.frames[-1], ErrorFrame)
+        assert isinstance(connection.frames[-1], ErrorFrame)
         engine.process_frame(Frame(frames.NACK, headers={"message-id": "1"}))
-        assert isinstance(engine.connection.frames[-1], ErrorFrame)
+        assert isinstance(connection.frames[-1], ErrorFrame)
