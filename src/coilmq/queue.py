@@ -313,24 +313,17 @@ class QueueManager:
         self.log.debug(
             "Sending backlog to %s for destination %s", subscription, destination
         )
-        if subscription.connection.reliable_subscriber:
-            # only send one message (waiting for ack)
-            frame = self.store.dequeue(destination)
-            if frame:
-                try:
-                    self._send_frame(subscription, frame)
-                except Exception:
-                    self.log.exception("Error sending message %s (requeueing)", frame)
-                    self.store.requeue(destination, frame)
-                    raise
-        else:
-            for frame in self.store.frames(destination):
-                try:
-                    self._send_frame(subscription, frame)
-                except Exception:
-                    self.log.exception("Error sending message %s (requeueing)", frame)
-                    self.store.requeue(destination, frame)
-                    raise
+        for frame in self.store.frames(destination):
+            try:
+                self._send_frame(subscription, frame)
+            except Exception:
+                self.log.exception("Error sending message %s (requeueing)", frame)
+                self.store.requeue(destination, frame)
+                raise
+
+            if subscription.connection.reliable_subscriber:
+                # only send one message (waiting for ack)
+                break
 
     def _send_frame(self, subscription: Subscription, frame: Frame) -> None:
         """Sends a frame to a specific subscription.
