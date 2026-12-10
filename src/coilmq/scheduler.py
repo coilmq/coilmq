@@ -53,6 +53,14 @@ class SubscriberPriorityScheduler(abc.ABC):
 
         """
 
+    def close(self) -> None:  # ruff: ignore[empty-method-without-abstract-decorator]
+        """Close the scheduler.
+
+        The default implementation of this method does nothing.  Subclasses may override
+        this method.
+
+        """
+
 
 class QueuePriorityScheduler(abc.ABC):
     """Abstract base class for objects that provide a way to prioritize the queues."""
@@ -71,6 +79,14 @@ class QueuePriorityScheduler(abc.ABC):
 
         :returns: A selected queue destination (name) or None if queues :py:class:`dict`
             is empty.
+
+        """
+
+    def close(self) -> None:  # ruff: ignore[empty-method-without-abstract-decorator]
+        """Close the scheduler.
+
+        The default implementation of this method does nothing.  Subclasses may override
+        this method.
 
         """
 

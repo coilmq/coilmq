@@ -85,14 +85,9 @@ class QueueManager:
     def close(self) -> None:
         """Closes all resources/backends associated with this queue manager."""
         self.log.info("Shutting down queue manager.")
-        if hasattr(self.store, "close"):
-            self.store.close()
-
-        if hasattr(self.subscriber_scheduler, "close"):
-            self.subscriber_scheduler.close()
-
-        if hasattr(self.queue_scheduler, "close"):
-            self.queue_scheduler.close()
+        self.store.close()
+        self.subscriber_scheduler.close()
+        self.queue_scheduler.close()
 
     @wrapt.synchronized
     def subscriber_count(self, destination: str | None = None) -> int:
