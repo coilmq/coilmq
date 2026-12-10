@@ -70,6 +70,7 @@ class TestFrameBuffer:
         sb = FrameBuffer()
         sb.append(m1)
         f1 = sb.extract_frame()
+        assert f1 is not None
         assert f1.cmd == frames.CONNECT
         assert f1.body == b"0123456789"
 
@@ -79,7 +80,9 @@ class TestFrameBuffer:
 
         sb.append(m2)
         f2 = sb.extract_frame()
+        assert f2 is not None
         f3 = sb.extract_frame()
+        assert f3 is not None
 
         assert f2.cmd == frames.SUBSCRIBE
         assert f2.body == b""
