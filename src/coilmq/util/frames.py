@@ -317,7 +317,7 @@ class FrameBuffer:
 
     def __next__(self) -> Frame:
         """Return the next frame from the internal buffer."""
-        msg = self.extract_frame()
-        if not msg:
+        frame = self.extract_frame()
+        if frame is None:
             raise StopIteration()
-        return msg
+        return frame
