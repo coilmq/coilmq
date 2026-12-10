@@ -115,6 +115,9 @@ lint.future-annotations = true
 indent = 4
 keep_full_version = true
 
+[tool.ty]
+baseline = "ty-baseline.json"
+
 [tool.pytest]
 ini_options.python_files = "*.py"
 ini_options.addopts = "--doctest-modules --cov=src/coilmq --cov=tests --cov-branch"
