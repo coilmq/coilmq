@@ -306,7 +306,7 @@ class QueueManager:
                 if subscription in s and self.store.has_frames(dest)
             }
             destination = self.queue_scheduler.choice(
-                eligible_subscriptions, subscription
+                eligible_subscriptions, subscription.connection
             )
             if destination is None:
                 self.log.debug(
