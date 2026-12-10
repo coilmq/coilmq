@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import pytest
 
+from coilmq.server import StompConnection
 from coilmq.util import frames
 from coilmq.util.frames import Frame
 from tests.mock import MockConnection
@@ -29,6 +31,18 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License."""
+
+
+class ExcThrowingConn(StompConnection):
+    @property
+    def last_data(self) -> datetime:
+        return datetime.min
+
+    def send_frame(self, frame: Frame) -> None:
+        raise RuntimeError("Error sending data.")
+
+    def send_heartbeat(self) -> None:
+        pass
 
 
 class QueueManagerTests:
@@ -100,12 +114,6 @@ class QueueManagerTests:
     def test_send_err(self, queue_manager: QueueManager) -> None:
         """Test sending a message when delivery results in error."""
 
-        class ExcThrowingConn:
-            reliable_subscriber = True
-
-            def send_frame(self, frame):
-                raise RuntimeError("Error sending data.")
-
         dest = "/queue/dest"
 
         # This reliable subscriber will be chosen first
@@ -127,13 +135,6 @@ class QueueManagerTests:
         self, queue_manager: QueueManager, conn: MockConnection, id: str | None
     ) -> None:
         """Test errors when sending backlog to reliable subscriber."""
-
-        class ExcThrowingConn:
-            reliable_subscriber = True
-
-            def send_frame(self, frame):
-                raise RuntimeError("Error sending data.")
-
         dest = "/queue/send-backlog-err-reliable"
 
         f = Frame(frames.SEND, headers={"destination": dest}, body=b"Empty")
@@ -164,13 +165,6 @@ class QueueManagerTests:
         self, queue_manager: QueueManager, conn: MockConnection, id: str | None
     ) -> None:
         """Test errors when sending backlog to reliable subscriber."""
-
-        class ExcThrowingConn:
-            reliable_subscriber = False
-
-            def send_frame(self, frame):
-                raise RuntimeError("Error sending data.")
-
         dest = "/queue/dest"
 
         f = Frame(frames.SEND, headers={"destination": dest}, body=b"123")

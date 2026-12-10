@@ -46,16 +46,17 @@ class StompRequestHandler(BaseRequestHandler, StompConnection):
     request: socket.socket
     """The TCP socket connected to the client."""
 
-    last_data: datetime
-    """The time at which data was last read from the socket."""
+    @property
+    def last_data(self) -> datetime:
+        return self._last_data
 
     def setup(self) -> None:
         self.debug = False
         self.request.settimeout(self.server.timeout)
         self.log = logging.getLogger(f"{self.__module__}.{self.__class__.__name__}")
         self.buffer = FrameBuffer()
-        self.last_data = datetime.min
         self.encoding: str | None = None
+        self._last_data = datetime.min
 
     def handle(self) -> None:
         iframes = self.iter_frames()
@@ -111,7 +112,7 @@ class StompRequestHandler(BaseRequestHandler, StompConnection):
             if not data:
                 break
 
-            self.last_data = datetime.now()
+            self._last_data = datetime.now()
 
             self.log.debug("RECV: %r", data)
 

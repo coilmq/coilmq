@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
 from coilmq.server import StompConnection
@@ -112,6 +114,10 @@ class TestTopicManager:
 
         class TimeoutConnection(StompConnection):
             reliable_subscriber = False
+
+            @property
+            def last_data(self) -> datetime:
+                return datetime.min
 
             def send_frame(self, frame: Frame) -> None:
                 raise TimeoutError("timed out")

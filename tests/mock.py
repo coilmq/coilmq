@@ -28,11 +28,15 @@ limitations under the License."""
 
 
 class MockConnection(StompConnection):
+    @property
+    def last_data(self) -> datetime:
+        return self._last_data
+
     def __init__(self) -> None:
         self.frames: list[Frame] = []
         self.heartbeat_count: int = 0
         self.reliable_subscriber: bool = False
-        self.last_data: datetime = datetime.min
+        self._last_data: datetime = datetime.min
 
     def send_frame(self, frame: Frame) -> None:
         self.frames.append(frame)

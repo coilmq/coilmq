@@ -10,6 +10,8 @@ import abc
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from coilmq.util.frames import Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
@@ -27,7 +29,7 @@ limitations under the License."""
 
 
 class StompConnection(abc.ABC):
-    """An "interface" for server implementation classes to "implement".
+    """The base class for STOMP connection objects.
 
     This class serves primarily as a means to document the API that CoilMQ will expect
     the connection object to implement.
@@ -37,6 +39,11 @@ class StompConnection(abc.ABC):
     """
 
     reliable_subscriber = False
+
+    @property
+    @abc.abstractmethod
+    def last_data(self) -> datetime:
+        """Return the time at which data was last received from the client."""
 
     @abc.abstractmethod
     def send_frame(self, frame: Frame) -> None:
