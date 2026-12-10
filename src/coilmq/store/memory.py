@@ -31,7 +31,7 @@ class MemoryQueue(QueueStore):
     """A QueueStore implementation that stores messages in memory."""
 
     def __init__(self) -> None:
-        QueueStore.__init__(self)
+        super().__init__()
         self._messages = defaultdict(deque)
 
     @wrapt.synchronized

@@ -92,7 +92,7 @@ class DbmQueue(QueueStore):
         checkpoint_operations: float = 100,
         checkpoint_timeout: float = 30,
     ) -> None:
-        QueueStore.__init__(self)
+        super().__init__()
 
         self._opcount = 0
         self._last_sync = datetime.now()
