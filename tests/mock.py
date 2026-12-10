@@ -45,12 +45,6 @@ class MockConnection(StompConnection):
         self.heartbeat_count += 1
 
 
-class MockSubscription:
-    def __init__(self) -> None:
-        self.id = 0
-        self.connection = MockConnection()
-
-
 class MockAuthenticator(Authenticator):
     LOGIN = "foo"
     PASSCODE = "bar"
