@@ -2,6 +2,7 @@
 
 from coilmq.scheduler import FavorReliableSubscriberScheduler
 from tests.mock import MockSubscription
+from coilmq.util.frames import MESSAGE, Frame
 
 __authors__ = ['"Hans Lellelid" <hans@xmpl.org>']
 __copyright__ = "Copyright 2009 Hans Lellelid"
@@ -31,6 +32,6 @@ class TestFavorReliableSubscriberScheduler:
         sub2 = MockSubscription()
         sub2.connection.reliable_subscriber = False
 
-        choice = sched.choice((sub1, sub2), None)
+        choice = sched.choice([sub1, sub2], Frame(MESSAGE))
 
         assert choice is sub1, "Expected reliable connection to be selected."
