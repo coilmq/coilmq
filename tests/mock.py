@@ -28,6 +28,12 @@ limitations under the License."""
 
 
 class MockConnection(StompConnection):
+    frames: list[Frame]
+    """All frames sent to the client"""
+
+    heartbeat_count: int
+    """The number of heartbeats sent to the client."""
+
     @property
     def last_data(self) -> datetime:
         return self._last_data
