@@ -31,7 +31,7 @@ class TestSTOMP11:
                 headers={"heart-beat": "0,100", "accept-version": "1.1"},
             )
         )
-        time.sleep(0.53)
+        time.sleep(0.401)
         assert abs(connection.heartbeat_count - 5) < 1
 
     def test_no_heartbeat_from_client(

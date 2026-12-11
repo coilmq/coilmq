@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import abc
-import datetime
 import importlib.metadata
 import re
 import socket
 import uuid
-from typing import TYPE_CHECKING, cast
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Final, cast
 
 from coilmq.exception import AuthError, ProtocolError
 from coilmq.util import frames
@@ -16,6 +16,10 @@ from coilmq.util.frames import ConnectedFrame, ReceiptFrame
 if TYPE_CHECKING:
     from coilmq.engine import StompEngine
     from coilmq.util.frames import Frame
+
+
+MS: Final[timedelta] = timedelta(milliseconds=1)
+"""One millisecond."""
 
 
 class AbstractSTOMP(abc.ABC):
@@ -329,10 +333,8 @@ class STOMP11(STOMP10):
     ) -> None:
         super().__init__(engine, *args, **kwargs)
         self.timer = CoilThreadingTimer()
-        self.send_heartbeat_interval = datetime.timedelta(
-            milliseconds=send_heartbeat_interval
-        )
-        self.receive_heartbeat_interval = datetime.timedelta(
+        self.send_heartbeat_interval = timedelta(milliseconds=send_heartbeat_interval)
+        self.receive_heartbeat_interval = timedelta(
             milliseconds=receive_heartbeat_interval
         )
 
@@ -365,33 +367,12 @@ class STOMP11(STOMP10):
     def close(self) -> None:
         self.timer.stop()
 
-    def enable_heartbeat(self, cx: int, cy: int) -> tuple[int, int]:
-        if self.send_heartbeat_interval and cy:
-            self.send_heartbeat_interval = max(
-                self.send_heartbeat_interval, datetime.timedelta(milliseconds=cy)
-            )
-            self.timer.schedule(
-                self.send_heartbeat_interval.total_seconds(), self.send_heartbeat
-            )
-        if self.receive_heartbeat_interval and cx:
-            self.receive_heartbeat_interval = max(
-                self.send_heartbeat_interval, datetime.timedelta(milliseconds=cx)
-            )
-            self.timer.schedule(
-                self.receive_heartbeat_interval.total_seconds(),
-                self.check_receive_heartbeat,
-            )
-        self.timer.start()
-        sx = int(self.send_heartbeat_interval / datetime.timedelta(milliseconds=1))
-        sy = int(self.receive_heartbeat_interval / datetime.timedelta(milliseconds=1))
-        return sx, sy
-
     def send_heartbeat(self) -> None:
         if self.engine.connected:
             self.engine.connection.send_heartbeat()
 
     def check_receive_heartbeat(self) -> None:
-        ago = datetime.datetime.now() - self.engine.connection.last_data
+        ago = datetime.now() - self.engine.connection.last_data
         if ago > (self.receive_heartbeat_interval * 2):
             self.engine.log.debug(
                 "No heartbeat was received for %s seconds", ago.total_seconds()
@@ -417,19 +398,46 @@ class STOMP11(STOMP10):
         response.headers.setdefault("version", "1.1")
         response.headers["server"] = f"coilmq/{importlib.metadata.version('coilmq')}"
 
+        send_heartbeat_interval = None
+        receive_heartbeat_interval = None
+
         heart_beat = frame.headers.get("heart-beat")
-        if heart_beat:
+        if heart_beat is not None:
             match = re.match(r"(?P<cx>\d+),(?P<cy>\d+)$", heart_beat)
             if not match:
                 msg = "Malformed 'heart-beat'"
                 raise ProtocolError(msg)
+
             groups = match.groupdict()
-            cx = int(cast("str", groups["cx"]))
-            cy = int(cast("str", groups["cy"]))
-            sx, sy = self.enable_heartbeat(cx, cy)
+
+            cy = timedelta(milliseconds=int(cast("str", groups["cy"])))
+            sx = 0
+            if self.send_heartbeat_interval and cy:
+                send_heartbeat_interval = max(self.send_heartbeat_interval, cy)
+                sx = int(send_heartbeat_interval // MS)
+
+            cx = timedelta(milliseconds=int(cast("str", groups["cx"])))
+            sy = 0
+            if self.receive_heartbeat_interval and cx:
+                receive_heartbeat_interval = max(self.receive_heartbeat_interval, cx)
+                sy = int(receive_heartbeat_interval // MS)
+
             response.headers["heart-beat"] = f"{sx},{sy}"
 
         super().connect(frame, response)
+
+        if send_heartbeat_interval is not None:
+            self.timer.schedule(
+                send_heartbeat_interval.total_seconds(), self.send_heartbeat
+            )
+
+        if receive_heartbeat_interval is not None:
+            self.timer.schedule(
+                receive_heartbeat_interval.total_seconds(), self.check_receive_heartbeat
+            )
+
+        if self.timer.jobs:
+            self.timer.start()
 
     def stomp(self, frame: Frame) -> None:
         """Establish a new connection.
