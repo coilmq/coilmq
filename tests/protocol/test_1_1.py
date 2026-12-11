@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -37,18 +37,23 @@ class TestSTOMP11:
     def test_no_heartbeat_from_client(
         self, connection: MockConnection, engine: StompEngine
     ) -> None:
+        # Narrow the type of `engine.protocol` to `STOMP11` so the type checker won't
+        # flag the `receive_heartbeat_interval` access with `missing-attribute`.  This is
+        # necessary because it's not possible to pass arguments to the protocol
+        # constructor; see #64.
+        assert isinstance(engine.protocol, STOMP11)
+        engine.protocol.receive_heartbeat_interval = timedelta(milliseconds=50)
         connection._last_data = datetime.now()
-        # FIXME: set the protocol's receive_heartbeat_interval to 50; see #64.
         engine.process_frame(
             Frame(
                 frames.CONNECT,
-                headers={"heart-beat": "100,100", "accept-version": "1.1"},
+                headers={"heart-beat": "50,50", "accept-version": "1.1"},
             )
         )
         assert engine.connected
         assert isinstance(engine.protocol, STOMP11)
         assert engine.protocol.timer.is_running
-        time.sleep(0.203)
+        time.sleep(0.101)
         assert not engine.connected
 
     def test_no_heartbeat(self, engine: StompEngine) -> None:
