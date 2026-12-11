@@ -100,3 +100,23 @@ class TestSTOMP11:
         assert isinstance(connection.frames[-1], ErrorFrame)
         engine.process_frame(Frame(frames.NACK, headers={"message-id": "1"}))
         assert isinstance(connection.frames[-1], ErrorFrame)
+
+    def test_rejects_multiple_connect(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
+        engine.process_frame(Frame(frames.CONNECT, headers={"accept-version": "1.1"}))
+        assert engine.connected
+        assert connection.frames[0].cmd == frames.CONNECTED
+        engine.process_frame(Frame(frames.CONNECT, headers={"accept-version": "1.1"}))
+        assert connection.frames[1].cmd == frames.ERROR
+        assert connection.frames[1].headers["message"] == "Already connected"
+
+    def test_rejects_multiple_stomp(
+        self, connection: MockConnection, engine: StompEngine
+    ) -> None:
+        engine.process_frame(Frame(frames.STOMP, headers={"accept-version": "1.1"}))
+        assert engine.connected
+        assert connection.frames[0].cmd == frames.CONNECTED
+        engine.process_frame(Frame(frames.STOMP, headers={"accept-version": "1.1"}))
+        assert connection.frames[1].cmd == frames.ERROR
+        assert connection.frames[1].headers["message"] == "Already connected"
