@@ -44,6 +44,7 @@ Unreleased
 - CoilMQ uses the wrong text codec for STOMP 1.0 frames (:issue:`106`)
 - CoilMQ splits headers at each colon character (:issue:`103`)
 - CoilMQ's internal locks prevent concurrent access at the wrong scope (:issue:`119`)
+- CoilMQ accepts ``CONNECT`` frames after establishing the connection (:issue:`105`)
 
 **Security**
 
