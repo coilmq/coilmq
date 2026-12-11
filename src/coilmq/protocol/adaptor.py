@@ -144,6 +144,10 @@ class STOMP10(AbstractSTOMP):
         :raises AuthError: if the frame's ``login` and/or ``passcode`` are rejected.
 
         """
+        if self.engine.connected:
+            msg = "Already connected"
+            raise ProtocolError(msg)
+
         if self.engine.authenticator and (
             (login := frame.headers.get("login")) is None
             or (passcode := frame.headers.get("passcode")) is None
