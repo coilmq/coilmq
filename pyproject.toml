@@ -77,6 +77,7 @@ tests = [
     "importlib-resources>=6.4.5; python_full_version<'3.9'",
     "pytest>=8.3.5",
     "pytest-cov>=5.0.0",
+    "pytest-xdist>=3.6.1",
     "sqlalchemy<2",
     "typing-extensions>=4.13.2",
 ]
