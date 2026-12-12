@@ -28,6 +28,9 @@ See the License for the specific language governing permissions and
 limitations under the License."""
 
 
+pytestmark = pytest.mark.xdist_group(name="sqlalchemy")
+
+
 @pytest.fixture
 def store() -> SAQueue:
     """Returns the :func:`server` fixture's ``store`` argument."""

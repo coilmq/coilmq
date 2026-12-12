@@ -31,6 +31,9 @@ See the License for the specific language governing permissions and
 limitations under the License."""
 
 
+pytestmark = pytest.mark.xdist_group(name="sqlalchemy")
+
+
 @pytest.fixture
 def store() -> Generator[SAQueue, None, None]:
     engine = create_engine("sqlite:///:memory:", echo=True)

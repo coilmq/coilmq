@@ -43,7 +43,7 @@ jobs:
         run: uv sync --locked --all-extras --dev
 
       - name: Pytest
-        run: uv run pytest tests
+        run: uv run pytest -n auto --dist loadgroup
 
       - name: Upload coverage to Coveralls
         env:
