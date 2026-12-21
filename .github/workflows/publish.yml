@@ -55,7 +55,7 @@ jobs:
           path: dist/
 
       - name: Generate PEP 740 attestations
-        uses: astral-sh/attest-action@v0.0.7
+        uses: astral-sh/attest-action@v0.0.8
 
       - name: Publish
         run: uv publish --trusted-publishing always
